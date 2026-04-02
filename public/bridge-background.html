@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge Background</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap');
+
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+  html, body {
+    width:100vw; height:100vh;
+    overflow:hidden;
+    background:#0d0704;
+    font-family:'Cormorant Garamond',serif;
+  }
+
+  .scene {
+    position:absolute;
+    top:50%; left:50%;
+    transform:translate(-50%,-50%) scale(var(--scale,1));
+    transform-origin:center center;
+    width:1400px; height:900px;
+    background:radial-gradient(ellipse at 50% 30%,#2a1a08 0%,#1a0e04 40%,#0d0704 100%);
+    overflow:hidden;
+  }
+
+  .bg-glow {
+    position:absolute;inset:0;
+    background:
+      radial-gradient(ellipse 700px 400px at 50% 20%,rgba(200,140,40,0.14) 0%,transparent 70%),
+      radial-gradient(ellipse 400px 300px at 15% 60%,rgba(180,100,20,0.08) 0%,transparent 60%),
+      radial-gradient(ellipse 350px 250px at 85% 55%,rgba(160,90,15,0.06) 0%,transparent 60%);
+  }
+
+  .bokeh{position:absolute;border-radius:50%;filter:blur(40px);opacity:0.16;}
+  .b1{width:180px;height:180px;background:#d4a030;top:-60px;left:180px;}
+  .b2{width:120px;height:120px;background:#c8801a;top:30px;right:250px;opacity:0.10;}
+  .b3{width:90px;height:90px;background:#e8b840;top:80px;left:600px;opacity:0.08;}
+  .b4{width:60px;height:60px;background:#ff9920;top:140px;right:120px;opacity:0.07;}
+
+  .chandelier{position:absolute;top:0;left:50%;transform:translateX(-50%);width:200px;height:120px;}
+  .chandelier::before{content:'';position:absolute;top:0;left:50%;transform:translateX(-50%);width:2px;height:55px;background:linear-gradient(to bottom,rgba(220,180,80,0.5),rgba(220,180,80,0.05));}
+  .chandelier-ring{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:130px;height:28px;border-radius:50%;border:1.5px solid rgba(220,180,70,0.25);box-shadow:0 0 16px rgba(220,180,50,0.18),inset 0 0 10px rgba(220,180,50,0.08);}
+
+  .player-sil{position:absolute;bottom:340px;background:rgba(15,8,2,0.45);border-radius:35px 35px 0 0;filter:blur(10px);}
+  .ps1{left:60px;height:95px;width:50px;}
+  .ps2{left:145px;height:108px;width:55px;bottom:345px;}
+  .ps3{right:70px;height:95px;width:50px;}
+  .ps4{right:150px;height:108px;width:55px;bottom:345px;}
+
+  /* TABLE */
+  .table-wrap{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:1200px;}
+  .table-top{position:absolute;bottom:160px;left:50%;transform:translateX(-50%);width:1100px;height:280px;}
+  .table-top::before{
+    content:'';position:absolute;inset:0;border-radius:50%;
+    background:radial-gradient(ellipse 60% 50% at 50% 35%,#2d6b3a 0%,#1e5228 45%,#163d1e 75%,#0f2c15 100%);
+    box-shadow:0 30px 80px rgba(0,0,0,0.8),0 8px 30px rgba(0,0,0,0.6),inset 0 2px 8px rgba(255,255,255,0.05),inset 0 -4px 20px rgba(0,0,0,0.5);
+  }
+  .table-top::after{
+    content:'';position:absolute;inset:0;border-radius:50%;
+    background:repeating-linear-gradient(47deg,transparent 0px,transparent 3px,rgba(0,0,0,0.025) 3px,rgba(0,0,0,0.025) 4px);
+  }
+  .table-rim{position:absolute;bottom:148px;left:50%;transform:translateX(-50%);width:1110px;height:50px;border-radius:0 0 55% 55%;background:linear-gradient(to bottom,#3a2206,#2a1804,#1a0e03);box-shadow:0 15px 40px rgba(0,0,0,0.7);z-index:1;}
+  .table-rim::before{content:'';position:absolute;top:0;left:2%;width:96%;height:6px;border-radius:0 0 50% 50%;background:linear-gradient(to right,#7a4a18,#c08030,#d4a040,#c08030,#7a4a18);box-shadow:0 0 10px rgba(200,140,40,0.35);}
+  .table-leg{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:180px;height:175px;background:linear-gradient(to bottom,#2a1804 0%,#1a0e03 60%,transparent 100%);clip-path:polygon(20% 0%,80% 0%,95% 100%,5% 100%);filter:blur(2px);z-index:0;}
+
+  /* TITLE — smaller, more subdued */
+  .title-area{position:absolute;top:28px;left:50%;transform:translateX(-50%);text-align:center;z-index:20;width:800px;}
+  .title-ornament{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:7px;}
+  .orn-line{flex:1;height:1px;max-width:140px;background:linear-gradient(to right,transparent,rgba(212,160,48,0.45),rgba(212,160,48,0.2));}
+  .orn-line.r{background:linear-gradient(to left,transparent,rgba(212,160,48,0.45),rgba(212,160,48,0.2));}
+  .orn-diamond{width:7px;height:7px;background:#d4a030;transform:rotate(45deg);box-shadow:0 0 7px rgba(212,160,48,0.5);opacity:0.7;}
+  .title-suits{font-size:14px;letter-spacing:5px;color:rgba(212,160,48,0.38);font-family:'Cormorant Garamond',serif;margin-bottom:4px;}
+  .main-title{
+    font-family:'Playfair Display',serif;font-size:38px;font-weight:600;line-height:1.1;
+    color:rgba(240,208,128,0.72);
+    text-shadow:0 0 30px rgba(212,160,40,0.3),0 2px 4px rgba(0,0,0,0.8),0 4px 12px rgba(0,0,0,0.5);
+    letter-spacing:0.5px;
+  }
+  .title-divider{width:220px;height:1px;margin:8px auto;background:linear-gradient(to right,transparent,rgba(212,160,48,0.35),transparent);}
+  .subtitle{font-family:'Cormorant Garamond',serif;font-size:15px;font-weight:300;font-style:italic;color:rgba(220,185,100,0.45);letter-spacing:2.5px;text-shadow:0 1px 6px rgba(0,0,0,0.6);}
+
+  /* HAND */
+  .hand-area{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);width:860px;height:230px;z-index:15;}
+  .card{position:absolute;width:82px;height:118px;background:linear-gradient(160deg,#fffefa,#f4f0e8);border-radius:7px;border:1px solid rgba(200,190,170,0.8);box-shadow:2px 3px 10px rgba(0,0,0,0.55),0 1px 3px rgba(0,0,0,0.35),inset 0 1px 2px rgba(255,255,255,0.9);transform-origin:50% 95%;overflow:hidden;}
+  .card-tl{position:absolute;top:5px;left:6px;line-height:1.05;}
+  .card-br{position:absolute;bottom:5px;right:6px;transform:rotate(180deg);line-height:1.05;}
+  .card-rank{font-family:'EB Garamond',serif;font-size:17px;font-weight:700;display:block;line-height:1;}
+  .card-suit-sm{font-size:13px;display:block;line-height:1;}
+  .card-center{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:32px;line-height:1;}
+  .red{color:#c81010;} .black{color:#111;}
+  #c1 {left:50px; bottom:10px;transform:rotate(-26deg);}
+  #c2 {left:118px;bottom:18px;transform:rotate(-21deg);}
+  #c3 {left:186px;bottom:30px;transform:rotate(-16deg);}
+  #c4 {left:254px;bottom:38px;transform:rotate(-11deg);}
+  #c5 {left:322px;bottom:44px;transform:rotate(-6deg);}
+  #c6 {left:390px;bottom:46px;transform:rotate(-2deg);}
+  #c7 {left:458px;bottom:46px;transform:rotate(2deg);}
+  #c8 {left:524px;bottom:44px;transform:rotate(6deg);}
+  #c9 {left:590px;bottom:38px;transform:rotate(11deg);}
+  #c10{left:654px;bottom:30px;transform:rotate(16deg);}
+  #c11{left:718px;bottom:18px;transform:rotate(21deg);}
+  #c12{left:776px;bottom:8px; transform:rotate(24deg);}
+  #c13{left:728px;bottom:60px;transform:rotate(19deg);}
+
+  /* Compass */
+  .table-center{position:absolute;bottom:305px;left:50%;transform:translateX(-50%);z-index:5;text-align:center;}
+  .compass-rose{width:60px;height:60px;position:relative;display:inline-block;}
+  .compass-circle{width:60px;height:60px;border-radius:50%;border:1.5px solid rgba(212,160,48,0.2);position:absolute;top:0;left:0;box-shadow:0 0 10px rgba(212,160,48,0.10),inset 0 0 8px rgba(0,0,0,0.3);background:radial-gradient(circle,rgba(212,160,48,0.05),rgba(0,0,0,0.15));}
+  .compass-dir{position:absolute;font-family:'Cormorant Garamond',serif;font-size:10px;font-weight:600;color:rgba(212,160,48,0.45);}
+  .dir-n{top:2px;left:50%;transform:translateX(-50%);} .dir-s{bottom:2px;left:50%;transform:translateX(-50%);}
+  .dir-e{right:2px;top:50%;transform:translateY(-50%);} .dir-w{left:2px;top:50%;transform:translateY(-50%);}
+  .dir-cross-h{position:absolute;top:50%;left:10%;width:80%;height:1px;background:rgba(212,160,48,0.15);transform:translateY(-50%);}
+  .dir-cross-v{position:absolute;left:50%;top:10%;height:80%;width:1px;background:rgba(212,160,48,0.15);transform:translateX(-50%);}
+
+  /* Heavier vignette — app content will sit on top of this */
+  .vignette{
+    position:absolute;inset:0;pointer-events:none;
+    background:
+      radial-gradient(ellipse 90% 90% at 50% 50%,transparent 30%,rgba(0,0,0,0.65) 100%),
+      linear-gradient(to bottom,rgba(0,0,0,0.35) 0%,transparent 25%,transparent 60%,rgba(0,0,0,0.55) 100%);
+    z-index:18;
+  }
+
+  /* Subtle footer */
+  .footer-bar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:16px;}
+  .footer-line{width:120px;height:1px;background:linear-gradient(to right,transparent,rgba(212,160,48,0.25));}
+  .footer-line.r{background:linear-gradient(to left,transparent,rgba(212,160,48,0.25));}
+  .footer-text{font-family:'Cormorant Garamond',serif;font-size:11px;letter-spacing:2.5px;color:rgba(212,160,48,0.28);text-transform:uppercase;}
+</style>
+</head>
+<body>
+<div class="scene" id="scene">
+  <div class="bg-glow"></div>
+  <div class="bokeh b1"></div><div class="bokeh b2"></div>
+  <div class="bokeh b3"></div><div class="bokeh b4"></div>
+  <div class="chandelier"><div class="chandelier-ring"></div></div>
+  <div class="player-sil ps1"></div><div class="player-sil ps2"></div>
+  <div class="player-sil ps3"></div><div class="player-sil ps4"></div>
+
+  <div class="table-wrap">
+    <div class="table-top"></div>
+    <div class="table-rim"></div>
+    <div class="table-leg"></div>
+  </div>
+
+  <div class="table-center">
+    <div class="compass-rose">
+      <div class="compass-circle"></div>
+      <div class="dir-cross-h"></div><div class="dir-cross-v"></div>
+      <span class="compass-dir dir-n">N</span><span class="compass-dir dir-s">S</span>
+      <span class="compass-dir dir-e">E</span><span class="compass-dir dir-w">W</span>
+    </div>
+  </div>
+
+  <!-- HAND: exactly 13 cards -->
+  <div class="hand-area">
+    <div class="card" id="c1"><div class="card-tl"><span class="card-rank black">A</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">A</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c2"><div class="card-tl"><span class="card-rank black">K</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">K</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c3"><div class="card-tl"><span class="card-rank black">Q</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">Q</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c4"><div class="card-tl"><span class="card-rank black">7</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">7</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c5"><div class="card-tl"><span class="card-rank black">3</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">3</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c6"><div class="card-tl"><span class="card-rank red">A</span><span class="card-suit-sm red">♥</span></div><div class="card-center red">♥</div><div class="card-br"><span class="card-rank red">A</span><span class="card-suit-sm red">♥</span></div></div>
+    <div class="card" id="c7"><div class="card-tl"><span class="card-rank red">J</span><span class="card-suit-sm red">♥</span></div><div class="card-center red">♥</div><div class="card-br"><span class="card-rank red">J</span><span class="card-suit-sm red">♥</span></div></div>
+    <div class="card" id="c8"><div class="card-tl"><span class="card-rank red">5</span><span class="card-suit-sm red">♥</span></div><div class="card-center red">♥</div><div class="card-br"><span class="card-rank red">5</span><span class="card-suit-sm red">♥</span></div></div>
+    <div class="card" id="c9"><div class="card-tl"><span class="card-rank red">K</span><span class="card-suit-sm red">♦</span></div><div class="card-center red">♦</div><div class="card-br"><span class="card-rank red">K</span><span class="card-suit-sm red">♦</span></div></div>
+    <div class="card" id="c10"><div class="card-tl"><span class="card-rank red">9</span><span class="card-suit-sm red">♦</span></div><div class="card-center red">♦</div><div class="card-br"><span class="card-rank red">9</span><span class="card-suit-sm red">♦</span></div></div>
+    <div class="card" id="c11"><div class="card-tl"><span class="card-rank red">4</span><span class="card-suit-sm red">♦</span></div><div class="card-center red">♦</div><div class="card-br"><span class="card-rank red">4</span><span class="card-suit-sm red">♦</span></div></div>
+    <div class="card" id="c12"><div class="card-tl"><span class="card-rank black">Q</span><span class="card-suit-sm black">♣</span></div><div class="card-center black">♣</div><div class="card-br"><span class="card-rank black">Q</span><span class="card-suit-sm black">♣</span></div></div>
+    <div class="card" id="c13"><div class="card-tl"><span class="card-rank black">8</span><span class="card-suit-sm black">♣</span></div><div class="card-center black">♣</div><div class="card-br"><span class="card-rank black">8</span><span class="card-suit-sm black">♣</span></div></div>
+  </div>
+
+  <!-- TITLE — smaller/subtler for use as background -->
+  <div class="title-area">
+    <div class="title-ornament">
+      <div class="orn-line"></div>
+      <div class="orn-diamond"></div>
+      <div class="orn-diamond" style="background:#c81010;"></div>
+      <div class="orn-diamond"></div>
+      <div class="orn-line r"></div>
+    </div>
+    <div class="title-suits">♠ &nbsp; ♥ &nbsp; ♦ &nbsp; ♣</div>
+    <h1 class="main-title">Duplicate Bridge<br>Tournament Server</h1>
+    <div class="title-divider"></div>
+    <p class="subtitle">by Eivind Brenningen</p>
+  </div>
+
+  <div class="vignette"></div>
+
+  <div class="footer-bar">
+    <div class="footer-line"></div>
+    <span class="footer-text">Tournament Edition</span>
+    <div class="footer-line r"></div>
+  </div>
+</div>
+
+<script>
+  function rescale() {
+    const scale = Math.min(window.innerWidth / 1400, window.innerHeight / 900);
+    document.getElementById('scene').style.setProperty('--scale', scale);
+  }
+  rescale();
+  window.addEventListener('resize', rescale);
+</script>
+</body>
+</html>

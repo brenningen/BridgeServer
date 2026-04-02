@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Duplicate Bridge Tournament Server</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap');
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+    background: #0d0704;
+    font-family: 'Cormorant Garamond', serif;
+  }
+
+  /* The entire scene is designed at 1400×900.
+     JS sets --scale so it fits inside any viewport. */
+  .scene {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%) scale(var(--scale, 1));
+    transform-origin: center center;
+    width: 1400px; height: 900px;
+    background: radial-gradient(ellipse at 50% 30%, #2a1a08 0%, #1a0e04 40%, #0d0704 100%);
+    overflow: hidden;
+  }
+
+  .bg-glow {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 700px 400px at 50% 20%, rgba(200,140,40,0.18) 0%, transparent 70%),
+      radial-gradient(ellipse 400px 300px at 15% 60%, rgba(180,100,20,0.10) 0%, transparent 60%),
+      radial-gradient(ellipse 350px 250px at 85% 55%, rgba(160,90,15,0.08) 0%, transparent 60%);
+  }
+
+  .bokeh { position:absolute;border-radius:50%;filter:blur(40px);opacity:0.22; }
+  .b1{width:180px;height:180px;background:#d4a030;top:-60px;left:180px;}
+  .b2{width:120px;height:120px;background:#c8801a;top:30px;right:250px;opacity:0.15;}
+  .b3{width:90px;height:90px;background:#e8b840;top:80px;left:600px;opacity:0.12;}
+  .b4{width:60px;height:60px;background:#ff9920;top:140px;right:120px;opacity:0.10;}
+  .b5{width:80px;height:80px;background:#d4a030;top:50px;left:350px;opacity:0.08;}
+
+  .chandelier { position:absolute;top:0;left:50%;transform:translateX(-50%);width:200px;height:120px; }
+  .chandelier::before {
+    content:'';position:absolute;top:0;left:50%;transform:translateX(-50%);
+    width:3px;height:60px;background:linear-gradient(to bottom,rgba(220,180,80,0.6),rgba(220,180,80,0.1));
+  }
+  .chandelier-ring {
+    position:absolute;bottom:0;left:50%;transform:translateX(-50%);
+    width:140px;height:30px;border-radius:50%;
+    border:2px solid rgba(220,180,70,0.35);
+    box-shadow:0 0 20px rgba(220,180,50,0.25),inset 0 0 15px rgba(220,180,50,0.12);
+  }
+
+  .player-sil { position:absolute;bottom:340px;background:rgba(15,8,2,0.55);border-radius:35px 35px 0 0;filter:blur(8px); }
+  .ps1{left:60px;height:100px;width:55px;}
+  .ps2{left:150px;height:115px;width:60px;bottom:345px;}
+  .ps3{right:70px;height:100px;width:55px;}
+  .ps4{right:160px;height:115px;width:60px;bottom:345px;}
+
+  /* TABLE */
+  .table-wrap { position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:1200px; }
+  .table-top { position:absolute;bottom:160px;left:50%;transform:translateX(-50%);width:1100px;height:280px; }
+  .table-top::before {
+    content:'';position:absolute;inset:0;border-radius:50%;
+    background:radial-gradient(ellipse 60% 50% at 50% 35%,#2d6b3a 0%,#1e5228 45%,#163d1e 75%,#0f2c15 100%);
+    box-shadow:0 30px 80px rgba(0,0,0,0.8),0 8px 30px rgba(0,0,0,0.6),inset 0 2px 8px rgba(255,255,255,0.06),inset 0 -4px 20px rgba(0,0,0,0.5);
+  }
+  .table-top::after {
+    content:'';position:absolute;inset:0;border-radius:50%;
+    background:repeating-linear-gradient(47deg,transparent 0px,transparent 3px,rgba(0,0,0,0.03) 3px,rgba(0,0,0,0.03) 4px);
+  }
+  .table-rim {
+    position:absolute;bottom:148px;left:50%;transform:translateX(-50%);
+    width:1110px;height:50px;border-radius:0 0 55% 55%;
+    background:linear-gradient(to bottom,#3a2206,#2a1804,#1a0e03);
+    box-shadow:0 15px 40px rgba(0,0,0,0.7);z-index:1;
+  }
+  .table-rim::before {
+    content:'';position:absolute;top:0;left:2%;width:96%;height:6px;border-radius:0 0 50% 50%;
+    background:linear-gradient(to right,#7a4a18,#c08030,#d4a040,#c08030,#7a4a18);
+    box-shadow:0 0 12px rgba(200,140,40,0.4);
+  }
+  .table-leg {
+    position:absolute;bottom:0;left:50%;transform:translateX(-50%);
+    width:180px;height:175px;
+    background:linear-gradient(to bottom,#2a1804 0%,#1a0e03 60%,transparent 100%);
+    clip-path:polygon(20% 0%,80% 0%,95% 100%,5% 100%);filter:blur(2px);z-index:0;
+  }
+
+  /* TITLE */
+  .title-area { position:absolute;top:38px;left:50%;transform:translateX(-50%);text-align:center;z-index:20;width:900px; }
+  .title-ornament { display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:10px; }
+  .orn-line { flex:1;height:1px;max-width:200px;background:linear-gradient(to right,transparent,rgba(212,160,48,0.7),rgba(212,160,48,0.3)); }
+  .orn-line.r { background:linear-gradient(to left,transparent,rgba(212,160,48,0.7),rgba(212,160,48,0.3)); }
+  .orn-diamond { width:10px;height:10px;background:#d4a030;transform:rotate(45deg);box-shadow:0 0 10px rgba(212,160,48,0.6); }
+  .title-suits { font-size:18px;letter-spacing:6px;color:rgba(212,160,48,0.55);font-family:'Cormorant Garamond',serif;margin-bottom:6px; }
+  .main-title {
+    font-family:'Playfair Display',serif;font-size:64px;font-weight:700;line-height:1.08;color:#f0d080;
+    text-shadow:0 0 40px rgba(212,160,40,0.5),0 2px 4px rgba(0,0,0,0.8),0 4px 16px rgba(0,0,0,0.6);letter-spacing:1px;
+  }
+  .title-divider { width:320px;height:1px;margin:12px auto;background:linear-gradient(to right,transparent,rgba(212,160,48,0.6),transparent); }
+  .subtitle { font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:300;font-style:italic;color:rgba(220,185,100,0.8);letter-spacing:3px;text-shadow:0 1px 8px rgba(0,0,0,0.6); }
+
+  /* CLIPBOARD */
+  .clipboard { position:absolute;bottom:255px;right:145px;width:175px;height:220px;z-index:8;transform:rotate(4deg);filter:drop-shadow(4px 8px 20px rgba(0,0,0,0.7)); }
+  .cb-board { width:100%;height:100%;background:linear-gradient(160deg,#7a5520 0%,#5c3e18 50%,#4a3010 100%);border-radius:6px 6px 4px 4px;position:relative;box-shadow:2px 4px 16px rgba(0,0,0,0.5); }
+  .cb-clip { position:absolute;top:-12px;left:50%;transform:translateX(-50%);width:54px;height:20px;background:linear-gradient(to bottom,#c0c0c0,#888);border-radius:4px 4px 0 0;border:1px solid #aaa; }
+  .cb-clip::after { content:'';position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);width:30px;height:8px;background:linear-gradient(to bottom,#999,#777);border-radius:0 0 3px 3px; }
+  .cb-paper { position:absolute;top:18px;left:8px;right:8px;bottom:8px;background:#f8f3e8;border-radius:2px;padding:10px 8px;overflow:hidden; }
+  .cb-title { font-family:'EB Garamond',serif;font-size:8.5px;font-weight:600;text-align:center;color:#1a0a00;border-bottom:1px solid #8b6914;padding-bottom:4px;margin-bottom:5px;letter-spacing:0.5px; }
+  .score-table { width:100%;border-collapse:collapse;font-size:7px;color:#1a0a00;font-family:'EB Garamond',serif; }
+  .score-table th { background:#d4a030;color:#fff;padding:2px 3px;font-size:6.5px;font-weight:600;text-align:center;border:0.5px solid #b8860b; }
+  .score-table td { padding:2px 3px;border:0.5px solid #ccc;text-align:center;font-size:6.5px; }
+  .score-table tr:nth-child(even) td { background:#f0e8d0; }
+  .board-row td:first-child { font-weight:600;color:#6b3a0a; }
+  .cb-ns-ew { display:flex;justify-content:space-between;margin-top:6px;padding-top:3px;border-top:1px solid #8b6914;font-size:6.5px;font-family:'EB Garamond',serif;font-weight:600;color:#1a0a00; }
+  .cb-total { display:flex;justify-content:space-between;margin-top:2px;font-size:7px;font-family:'EB Garamond',serif;font-weight:700;color:#6b0000; }
+
+  /* BIDDING BOX */
+  .bidding-box { position:absolute;bottom:248px;left:148px;width:148px;z-index:8;transform:rotate(-5deg);filter:drop-shadow(-4px 8px 22px rgba(0,0,0,0.75)); }
+  .bb-body {
+    width:148px;background:linear-gradient(160deg,#c81820 0%,#a01015 40%,#7a0c10 100%);
+    border-radius:8px 8px 4px 4px;padding:8px 7px 10px;
+    box-shadow:inset 0 1px 2px rgba(255,255,255,0.15),inset 0 -2px 6px rgba(0,0,0,0.4),2px 4px 14px rgba(0,0,0,0.5);
+    border:1px solid #8a0a0e;position:relative;
+  }
+  .bb-label { font-family:'Cormorant Garamond',serif;font-size:8px;font-weight:600;color:rgba(255,220,200,0.8);text-align:center;letter-spacing:1.5px;margin-bottom:7px;text-transform:uppercase; }
+  .bb-section { margin-bottom:5px; }
+  .bb-section-label { font-family:'EB Garamond',serif;font-size:6px;color:rgba(255,200,180,0.6);letter-spacing:1px;text-transform:uppercase;margin-bottom:3px;padding-left:2px; }
+  .bb-row { display:flex;gap:3px;margin-bottom:3px;transform:skewX(-3deg); }
+  .bc { flex:1;height:22px;min-width:0;border-radius:2px;display:flex;align-items:center;justify-content:center;font-family:'EB Garamond',serif;font-size:9px;font-weight:700;border:0.5px solid rgba(255,255,255,0.2);box-shadow:0 1px 3px rgba(0,0,0,0.4),inset 0 1px 1px rgba(255,255,255,0.1);line-height:1; }
+  .bc-white{background:linear-gradient(160deg,#fafaf8,#e8e4dc);color:#111;}
+  .bc-yellow{background:linear-gradient(160deg,#d4b800,#a88c00);color:#111;}
+  .bc-blue{background:linear-gradient(160deg,#2a50a0,#1a3878);color:#fff;}
+  .bc-pass{background:linear-gradient(160deg,#3a8040,#2a6030);color:#fff;font-size:7.5px;letter-spacing:0.5px;}
+  .bc-dbl{background:linear-gradient(160deg,#c81010,#9a0808);color:#fff;font-size:9px;}
+  .bc-rdbl{background:linear-gradient(160deg,#1840a0,#102880);color:#fff;font-size:7.5px;}
+  .bc-nt{font-size:7px;}
+  .red{color:#c81010;} .black{color:#111;}
+  .bb-special-row{display:flex;gap:4px;margin-top:6px;margin-bottom:2px;transform:skewX(-3deg);}
+  .bc-special{flex:1;height:26px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-family:'EB Garamond',serif;font-weight:700;border:0.5px solid rgba(255,255,255,0.25);box-shadow:0 1px 4px rgba(0,0,0,0.5),inset 0 1px 1px rgba(255,255,255,0.12);}
+
+  /* HAND */
+  .hand-area { position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);width:860px;height:230px;z-index:15; }
+  .card { position:absolute;width:82px;height:118px;background:linear-gradient(160deg,#fffefa,#f4f0e8);border-radius:7px;border:1px solid rgba(200,190,170,0.8);box-shadow:2px 3px 10px rgba(0,0,0,0.55),0 1px 3px rgba(0,0,0,0.35),inset 0 1px 2px rgba(255,255,255,0.9);transform-origin:50% 95%;overflow:hidden; }
+  .card-tl{position:absolute;top:5px;left:6px;line-height:1.05;}
+  .card-br{position:absolute;bottom:5px;right:6px;transform:rotate(180deg);line-height:1.05;}
+  .card-rank{font-family:'EB Garamond',serif;font-size:17px;font-weight:700;display:block;line-height:1;}
+  .card-suit-sm{font-size:13px;display:block;line-height:1;}
+  .card-center{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:32px;line-height:1;}
+  #c1 {left:50px; bottom:10px;transform:rotate(-26deg);}
+  #c2 {left:118px;bottom:18px;transform:rotate(-21deg);}
+  #c3 {left:186px;bottom:30px;transform:rotate(-16deg);}
+  #c4 {left:254px;bottom:38px;transform:rotate(-11deg);}
+  #c5 {left:322px;bottom:44px;transform:rotate(-6deg);}
+  #c6 {left:390px;bottom:46px;transform:rotate(-2deg);}
+  #c7 {left:458px;bottom:46px;transform:rotate(2deg);}
+  #c8 {left:524px;bottom:44px;transform:rotate(6deg);}
+  #c9 {left:590px;bottom:38px;transform:rotate(11deg);}
+  #c10{left:654px;bottom:30px;transform:rotate(16deg);}
+  #c11{left:718px;bottom:18px;transform:rotate(21deg);}
+  #c12{left:776px;bottom:8px; transform:rotate(24deg);}
+  #c13{left:728px;bottom:60px;transform:rotate(19deg);}
+
+  /* Compass */
+  .table-center{position:absolute;bottom:305px;left:50%;transform:translateX(-50%);z-index:5;text-align:center;}
+  .compass-rose{width:60px;height:60px;position:relative;display:inline-block;}
+  .compass-circle{width:60px;height:60px;border-radius:50%;border:1.5px solid rgba(212,160,48,0.3);position:absolute;top:0;left:0;box-shadow:0 0 12px rgba(212,160,48,0.15),inset 0 0 8px rgba(0,0,0,0.3);background:radial-gradient(circle,rgba(212,160,48,0.08),rgba(0,0,0,0.2));}
+  .compass-dir{position:absolute;font-family:'Cormorant Garamond',serif;font-size:10px;font-weight:600;color:rgba(212,160,48,0.65);}
+  .dir-n{top:2px;left:50%;transform:translateX(-50%);} .dir-s{bottom:2px;left:50%;transform:translateX(-50%);}
+  .dir-e{right:2px;top:50%;transform:translateY(-50%);} .dir-w{left:2px;top:50%;transform:translateY(-50%);}
+  .dir-cross-h{position:absolute;top:50%;left:10%;width:80%;height:1px;background:rgba(212,160,48,0.25);transform:translateY(-50%);}
+  .dir-cross-v{position:absolute;left:50%;top:10%;height:80%;width:1px;background:rgba(212,160,48,0.25);transform:translateX(-50%);}
+
+  .vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 100% 100% at 50% 50%,transparent 40%,rgba(0,0,0,0.55) 100%);z-index:18;}
+
+  .footer-bar{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:20px;}
+  .footer-line{width:160px;height:1px;background:linear-gradient(to right,transparent,rgba(212,160,48,0.4));}
+  .footer-line.r{background:linear-gradient(to left,transparent,rgba(212,160,48,0.4));}
+  .footer-text{font-family:'Cormorant Garamond',serif;font-size:12px;letter-spacing:3px;color:rgba(212,160,48,0.45);text-transform:uppercase;}
+</style>
+</head>
+<body>
+<div class="scene" id="scene">
+  <div class="bg-glow"></div>
+  <div class="bokeh b1"></div><div class="bokeh b2"></div><div class="bokeh b3"></div>
+  <div class="bokeh b4"></div><div class="bokeh b5"></div>
+  <div class="chandelier"><div class="chandelier-ring"></div></div>
+  <div class="player-sil ps1"></div><div class="player-sil ps2"></div>
+  <div class="player-sil ps3"></div><div class="player-sil ps4"></div>
+
+  <div class="table-wrap">
+    <div class="table-top"></div>
+    <div class="table-rim"></div>
+    <div class="table-leg"></div>
+  </div>
+
+  <div class="table-center">
+    <div class="compass-rose">
+      <div class="compass-circle"></div>
+      <div class="dir-cross-h"></div><div class="dir-cross-v"></div>
+      <span class="compass-dir dir-n">N</span><span class="compass-dir dir-s">S</span>
+      <span class="compass-dir dir-e">E</span><span class="compass-dir dir-w">W</span>
+    </div>
+  </div>
+
+  <!-- CLIPBOARD -->
+  <div class="clipboard">
+    <div class="cb-board">
+      <div class="cb-clip"></div>
+      <div class="cb-paper">
+        <div class="cb-title">BOARD 7 · EW Vul</div>
+        <table class="score-table">
+          <tr><th>Pair</th><th>Ctr</th><th>NS</th><th>EW</th></tr>
+          <tr class="board-row"><td>1</td><td>4♠</td><td>620</td><td></td></tr>
+          <tr class="board-row"><td>2</td><td>3NT</td><td>600</td><td></td></tr>
+          <tr class="board-row"><td>3</td><td>4♠</td><td>620</td><td></td></tr>
+          <tr class="board-row"><td>4</td><td>3♠</td><td></td><td>100</td></tr>
+          <tr class="board-row"><td>5</td><td>4♠+1</td><td>650</td><td></td></tr>
+          <tr class="board-row"><td>6</td><td>3NT</td><td>600</td><td></td></tr>
+        </table>
+        <div class="cb-ns-ew"><span>NS avg: 578</span><span>EW avg: 22</span></div>
+        <div class="cb-total"><span>MPs →</span><span>Rd 3</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BIDDING BOX -->
+  <div class="bidding-box">
+    <div class="bb-body">
+      <div class="bb-label">Bidding Box</div>
+      <div class="bb-special-row">
+        <div class="bc-special bc-pass" style="font-size:10px;letter-spacing:0.5px;">PASS</div>
+        <div class="bc-special bc-dbl"  style="font-size:13px;font-weight:800;">X</div>
+        <div class="bc-special bc-rdbl" style="font-size:10px;font-weight:800;">XX</div>
+      </div>
+      <div class="bb-section">
+        <div class="bb-section-label">Level 1</div>
+        <div class="bb-row">
+          <div class="bc bc-white"><span class="black">1♣</span></div><div class="bc bc-white"><span class="red">1♦</span></div>
+          <div class="bc bc-white"><span class="red">1♥</span></div><div class="bc bc-white"><span class="black">1♠</span></div>
+          <div class="bc bc-white bc-nt"><span class="black">1NT</span></div>
+        </div>
+      </div>
+      <div class="bb-section">
+        <div class="bb-section-label">Level 2</div>
+        <div class="bb-row">
+          <div class="bc bc-white"><span class="black">2♣</span></div><div class="bc bc-white"><span class="red">2♦</span></div>
+          <div class="bc bc-white"><span class="red">2♥</span></div><div class="bc bc-white"><span class="black">2♠</span></div>
+          <div class="bc bc-white bc-nt"><span class="black">2NT</span></div>
+        </div>
+      </div>
+      <div class="bb-section">
+        <div class="bb-section-label">Level 3</div>
+        <div class="bb-row">
+          <div class="bc bc-white"><span class="black">3♣</span></div><div class="bc bc-white"><span class="red">3♦</span></div>
+          <div class="bc bc-white"><span class="red">3♥</span></div><div class="bc bc-white"><span class="black">3♠</span></div>
+          <div class="bc bc-white bc-nt"><span class="black">3NT</span></div>
+        </div>
+      </div>
+      <div class="bb-section">
+        <div class="bb-row">
+          <div class="bc bc-yellow"><span class="black">4♣</span></div><div class="bc bc-yellow"><span class="red">4♦</span></div>
+          <div class="bc bc-yellow"><span class="red">4♥</span></div><div class="bc bc-yellow"><span class="black">4♠</span></div>
+          <div class="bc bc-yellow bc-nt"><span class="black">4NT</span></div>
+        </div>
+      </div>
+      <div class="bb-section">
+        <div class="bb-row">
+          <div class="bc bc-blue"><span style="color:#fff;font-size:8px;">5♣</span></div>
+          <div class="bc bc-blue"><span style="color:#ffd080;font-size:8px;">5♦</span></div>
+          <div class="bc bc-blue"><span style="color:#ffd080;font-size:8px;">5♥</span></div>
+          <div class="bc bc-blue"><span style="color:#fff;font-size:8px;">5♠</span></div>
+          <div class="bc bc-blue"><span style="color:#fff;font-size:7px;">5NT</span></div>
+        </div>
+        <div class="bb-row">
+          <div class="bc bc-blue" style="background:linear-gradient(160deg,#1a3060,#0e1e40);"><span style="color:#a0c0ff;font-size:8px;">6♣</span></div>
+          <div class="bc bc-blue" style="background:linear-gradient(160deg,#1a3060,#0e1e40);"><span style="color:#ffd080;font-size:8px;">6♦</span></div>
+          <div class="bc bc-blue" style="background:linear-gradient(160deg,#1a3060,#0e1e40);"><span style="color:#ffd080;font-size:8px;">6♥</span></div>
+          <div class="bc bc-blue" style="background:linear-gradient(160deg,#1a3060,#0e1e40);"><span style="color:#a0c0ff;font-size:8px;">6♠</span></div>
+          <div class="bc bc-blue" style="background:linear-gradient(160deg,#1a3060,#0e1e40);"><span style="color:#a0c0ff;font-size:6.5px;">6NT</span></div>
+        </div>
+        <div class="bb-row">
+          <div class="bc" style="background:linear-gradient(160deg,#080810,#050508);"><span style="color:#6080c0;font-size:8px;">7♣</span></div>
+          <div class="bc" style="background:linear-gradient(160deg,#080810,#050508);"><span style="color:#d0a040;font-size:8px;">7♦</span></div>
+          <div class="bc" style="background:linear-gradient(160deg,#080810,#050508);"><span style="color:#d0a040;font-size:8px;">7♥</span></div>
+          <div class="bc" style="background:linear-gradient(160deg,#080810,#050508);"><span style="color:#6080c0;font-size:8px;">7♠</span></div>
+          <div class="bc" style="background:linear-gradient(160deg,#080810,#050508);"><span style="color:#6080c0;font-size:6.5px;">7NT</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HAND: exactly 13 cards -->
+  <div class="hand-area">
+    <div class="card" id="c1"><div class="card-tl"><span class="card-rank black">A</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">A</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c2"><div class="card-tl"><span class="card-rank black">K</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">K</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c3"><div class="card-tl"><span class="card-rank black">Q</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">Q</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c4"><div class="card-tl"><span class="card-rank black">7</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">7</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c5"><div class="card-tl"><span class="card-rank black">3</span><span class="card-suit-sm black">♠</span></div><div class="card-center black">♠</div><div class="card-br"><span class="card-rank black">3</span><span class="card-suit-sm black">♠</span></div></div>
+    <div class="card" id="c6"><div class="card-tl"><span class="card-rank red">A</span><span class="card-suit-sm red">♥</span></div><div class="card-center red">♥</div><div class="card-br"><span class="card-rank red">A</span><span class="card-suit-sm red">♥</span></div></div>
+    <div class="card" id="c7"><div class="card-tl"><span class="card-rank red">J</span><span class="card-suit-sm red">♥</span></div><div class="card-center red">♥</div><div class="card-br"><span class="card-rank red">J</span><span class="card-suit-sm red">♥</span></div></div>
+    <div class="card" id="c8"><div class="card-tl"><span class="card-rank red">5</span><span class="card-suit-sm red">♥</span></div><div class="card-center red">♥</div><div class="card-br"><span class="card-rank red">5</span><span class="card-suit-sm red">♥</span></div></div>
+    <div class="card" id="c9"><div class="card-tl"><span class="card-rank red">K</span><span class="card-suit-sm red">♦</span></div><div class="card-center red">♦</div><div class="card-br"><span class="card-rank red">K</span><span class="card-suit-sm red">♦</span></div></div>
+    <div class="card" id="c10"><div class="card-tl"><span class="card-rank red">9</span><span class="card-suit-sm red">♦</span></div><div class="card-center red">♦</div><div class="card-br"><span class="card-rank red">9</span><span class="card-suit-sm red">♦</span></div></div>
+    <div class="card" id="c11"><div class="card-tl"><span class="card-rank red">4</span><span class="card-suit-sm red">♦</span></div><div class="card-center red">♦</div><div class="card-br"><span class="card-rank red">4</span><span class="card-suit-sm red">♦</span></div></div>
+    <div class="card" id="c12"><div class="card-tl"><span class="card-rank black">Q</span><span class="card-suit-sm black">♣</span></div><div class="card-center black">♣</div><div class="card-br"><span class="card-rank black">Q</span><span class="card-suit-sm black">♣</span></div></div>
+    <div class="card" id="c13"><div class="card-tl"><span class="card-rank black">8</span><span class="card-suit-sm black">♣</span></div><div class="card-center black">♣</div><div class="card-br"><span class="card-rank black">8</span><span class="card-suit-sm black">♣</span></div></div>
+  </div>
+
+  <!-- TITLE -->
+  <div class="title-area">
+    <div class="title-ornament">
+      <div class="orn-line"></div>
+      <div class="orn-diamond"></div>
+      <div class="orn-diamond" style="background:#c81010;box-shadow:0 0 10px rgba(200,16,16,0.5);"></div>
+      <div class="orn-diamond"></div>
+      <div class="orn-diamond" style="background:#c81010;box-shadow:0 0 10px rgba(200,16,16,0.5);"></div>
+      <div class="orn-diamond"></div>
+      <div class="orn-line r"></div>
+    </div>
+    <div class="title-suits">♠ &nbsp; ♥ &nbsp; ♦ &nbsp; ♣</div>
+    <h1 class="main-title">Duplicate Bridge<br>Tournament Server</h1>
+    <div class="title-divider"></div>
+    <p class="subtitle">by Eivind Brenningen</p>
+  </div>
+
+  <div class="vignette"></div>
+  <div class="footer-bar">
+    <div class="footer-line"></div>
+    <span class="footer-text">Est. MMXXV &nbsp;·&nbsp; Tournament Edition</span>
+    <div class="footer-line r"></div>
+  </div>
+</div>
+
+<script>
+  // Scale the fixed 1400×900 canvas to fit any viewport, maintaining aspect ratio.
+  function rescale() {
+    const scale = Math.min(window.innerWidth / 1400, window.innerHeight / 900);
+    document.getElementById('scene').style.setProperty('--scale', scale);
+  }
+  rescale();
+  window.addEventListener('resize', rescale);
+</script>
+</body>
+</html>

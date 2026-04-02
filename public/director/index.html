@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bridge Director</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0d1117; color: #e0e0e0; min-height: 100vh; }
+
+    #login-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+    .login-card { background: #161b22; border-radius: 12px; padding: 40px; max-width: 420px; width: 90%; border: 1px solid #30363d; }
+    .login-card h1 { color: #58a6ff; margin-bottom: 8px; }
+    .login-card p { color: #8b949e; margin-bottom: 24px; font-size: .9rem; }
+
+    #app-screen { display: none; flex-direction: column; min-height: 100vh; }
+    .top-bar { background: #161b22; border-bottom: 1px solid #30363d; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
+    .top-bar h2 { color: #58a6ff; font-size: 1rem; }
+    .tournament-select { background: #0d1117; color: #e0e0e0; border: 1px solid #30363d; border-radius: 6px; padding: 6px 10px; font-size: .85rem; }
+
+    .sidebar { display: flex; flex-direction: row; }
+    .nav { background: #161b22; border-bottom: 1px solid #30363d; display: flex; overflow-x: auto; }
+    .nav-item { padding: 12px 16px; cursor: pointer; font-size: .85rem; color: #8b949e; white-space: nowrap; border-bottom: 2px solid transparent; transition: all .2s; }
+    .nav-item.active { color: #58a6ff; border-bottom-color: #58a6ff; }
+    .nav-item:hover { color: #e0e0e0; }
+
+    .main { padding: 20px; max-width: 960px; margin: 0 auto; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+    .card h3 { margin-bottom: 16px; font-size: 1rem; color: #e0e0e0; }
+
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: .8rem; color: #8b949e; margin-bottom: 4px; }
+    input, select, textarea { width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid #30363d; background: #0d1117; color: #e0e0e0; font-size: .9rem; }
+    input:focus, select:focus { outline: none; border-color: #58a6ff; }
+
+    .btn { display: inline-block; padding: 8px 16px; border-radius: 6px; border: none; font-size: .85rem; font-weight: 600; cursor: pointer; transition: opacity .2s; }
+    .btn:hover { opacity: 0.85; }
+    .btn-primary { background: #238636; color: #fff; }
+    .btn-blue { background: #1f6feb; color: #fff; }
+    .btn-danger { background: #da3633; color: #fff; }
+    .btn-secondary { background: #21262d; color: #e0e0e0; border: 1px solid #30363d; }
+    .btn-sm { padding: 4px 10px; font-size: .78rem; }
+    .btn-full { width: 100%; padding: 10px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th { text-align: left; padding: 8px 10px; color: #8b949e; border-bottom: 1px solid #30363d; font-size: .75rem; text-transform: uppercase; font-weight: 600; }
+    td { padding: 8px 10px; border-bottom: 1px solid #21262d; }
+    tr:last-child td { border-bottom: none; }
+
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: .75rem; font-weight: 600; }
+    .badge-green { background: #1a7f37; color: #fff; }
+    .badge-yellow { background: #9e6a03; color: #fff; }
+    .badge-red { background: #b91c1c; color: #fff; }
+    .badge-blue { background: #1d4ed8; color: #fff; }
+    .badge-gray { background: #374151; color: #fff; }
+
+    .alert { padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; font-size: .85rem; }
+    .alert-success { background: rgba(35, 134, 54, 0.2); border: 1px solid #238636; color: #3fb950; }
+    .alert-error { background: rgba(218, 54, 51, 0.2); border: 1px solid #da3633; color: #f85149; }
+    .alert-info { background: rgba(31, 111, 235, 0.2); border: 1px solid #1f6feb; color: #58a6ff; }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .stat-card { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 16px; text-align: center; }
+    .stat-value { font-size: 1.8rem; font-weight: 700; color: #58a6ff; }
+    .stat-label { font-size: .75rem; color: #8b949e; margin-top: 4px; }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 600px) { .two-col { grid-template-columns: 1fr; } }
+
+    .token-box { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 10px 14px; font-family: monospace; font-size: .85rem; word-break: break-all; color: #58a6ff; margin-bottom: 8px; }
+    .copy-link { font-size: .8rem; color: #58a6ff; cursor: pointer; text-decoration: underline; }
+
+    .section-title { font-size: .75rem; text-transform: uppercase; color: #8b949e; letter-spacing: .05em; margin-bottom: 10px; font-weight: 600; }
+
+    .empty { color: #8b949e; text-align: center; padding: 24px; font-size: .85rem; }
+
+    .round-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Toggle switch */
+    .toggle-track { width: 36px; height: 20px; background: #374151; border-radius: 10px; position: relative; cursor: pointer; transition: background .2s; }
+    #show-inactive-toggle:checked + .toggle-track { background: #e94560; }
+    .toggle-thumb { width: 14px; height: 14px; background: #fff; border-radius: 50%; position: absolute; top: 3px; left: 3px; transition: transform .2s; }
+    #show-inactive-toggle:checked + .toggle-track .toggle-thumb { transform: translateX(16px); }
+
+    /* Inactive player row */
+    tr.player-inactive td { color: #555 !important; font-style: italic; }
+    tr.player-inactive td:first-child { color: #444 !important; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-card">
+    <h1>♠ Director Dashboard</h1>
+    <p>Enter your director token to manage the tournament.</p>
+    <div id="login-err"></div>
+    <div class="form-group">
+      <label>Director Token</label>
+      <input type="password" id="login-token" placeholder="dir_..." />
+    </div>
+    <button class="btn btn-primary btn-full" onclick="doDirectorLogin()">Login</button>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app-screen">
+  <div class="top-bar">
+    <h2>♠ Director Dashboard</h2>
+    <select class="tournament-select" id="tournament-select" onchange="selectTournament(this.value)">
+      <option value="">— Select Tournament —</option>
+    </select>
+  </div>
+
+  <div class="nav" id="main-nav">
+    <div class="nav-item active" onclick="showPanel('tournaments')">Tournaments</div>
+    <div class="nav-item" onclick="showPanel('players')">Players</div>
+    <div class="nav-item" onclick="showPanel('setup')">Setup</div>
+    <div class="nav-item" onclick="showPanel('dashboard')">Dashboard</div>
+    <div class="nav-item" onclick="showPanel('scores')">Scores</div>
+    <div class="nav-item" onclick="showPanel('standings')">Standings</div>
+    <div class="nav-item" onclick="showPanel('chart');loadDirectorChart()">Chart</div>
+  </div>
+
+  <div class="main">
+
+    <!-- TOURNAMENTS PANEL -->
+    <div class="panel active" id="panel-tournaments">
+      <div class="card">
+        <h3>Create Tournament</h3>
+        <div id="create-tournament-msg"></div>
+        <div class="two-col">
+          <div class="form-group">
+            <label>Name *</label>
+            <input id="t-name" placeholder="Thursday Evening Duplicate" />
+          </div>
+          <div class="form-group">
+            <label>Venue</label>
+            <input id="t-venue" placeholder="Community Hall" />
+          </div>
+          <div class="form-group">
+            <label>Type *</label>
+            <select id="t-type">
+              <option value="individual">Individual</option>
+              <option value="pairs">Pairs</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Number of Rounds *</label>
+            <input type="number" id="t-rounds" value="7" min="1" />
+          </div>
+          <div class="form-group">
+            <label>Boards per Round</label>
+            <input type="number" id="t-bpr" value="3" min="1" />
+          </div>
+          <div class="form-group">
+            <label>Total Boards</label>
+            <input type="number" id="t-total" placeholder="e.g. 21" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>
+            <input type="checkbox" id="t-confirm" checked /> Require score confirmation
+          </label>
+        </div>
+        <button class="btn btn-primary" onclick="createTournament()">Create Tournament</button>
+      </div>
+
+      <div class="card">
+        <h3>All Tournaments</h3>
+        <div id="tournaments-list"><div class="empty">Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- PLAYERS PANEL -->
+    <div class="panel" id="panel-players">
+      <div class="card">
+        <h3>Add Player</h3>
+        <div id="add-player-msg"></div>
+        <div class="two-col">
+          <div class="form-group">
+            <label>Full Name *</label>
+            <input id="p-name" placeholder="Alice Wong" />
+          </div>
+          <div class="form-group">
+            <label>Email</label>
+            <input id="p-email" type="email" placeholder="alice@example.com" />
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input id="p-phone" placeholder="+47 12345678" />
+          </div>
+          <div class="form-group">
+            <label>Member ID</label>
+            <input id="p-memberid" placeholder="12345" />
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="addPlayer()">Add Player</button>
+      </div>
+
+      <div class="card">
+        <h3>Players</h3>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+          <input id="player-search" placeholder="Search players..." oninput="searchPlayers()" style="flex:1;min-width:160px" />
+          <label style="display:flex;align-items:center;gap:6px;font-size:.85rem;color:#8b949e;cursor:pointer;white-space:nowrap">
+            <span>Show inactive</span>
+            <div class="toggle-wrap">
+              <input type="checkbox" id="show-inactive-toggle" onchange="searchPlayers()" style="display:none" />
+              <div class="toggle-track" onclick="document.getElementById('show-inactive-toggle').click()">
+                <div class="toggle-thumb"></div>
+              </div>
+            </div>
+          </label>
+        </div>
+        <div id="players-list"><div class="empty">Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- SETUP PANEL -->
+    <div class="panel" id="panel-setup">
+      <div id="setup-no-tournament" class="alert alert-info">Select a tournament from the dropdown above first.</div>
+      <div id="setup-content" style="display:none">
+
+        <div class="card">
+          <h3>Register Entry</h3>
+          <div id="register-entry-msg"></div>
+          <div class="form-group">
+            <label>Entry Type</label>
+            <select id="entry-type">
+              <option value="individual">Individual</option>
+              <option value="pair">Pair</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Player 1 ID (e.g. pl_1)</label>
+            <input id="entry-p1" placeholder="pl_1" />
+          </div>
+          <div class="form-group" id="entry-p2-group">
+            <label>Player 2 ID (pairs only)</label>
+            <input id="entry-p2" placeholder="pl_2" />
+          </div>
+          <button class="btn btn-primary" onclick="registerEntry()">Register Entry</button>
+        </div>
+
+        <div class="card">
+          <h3>Entries</h3>
+          <div id="entries-list"><div class="empty">No entries yet.</div></div>
+        </div>
+
+        <div class="card">
+          <h3>Generate Movement</h3>
+          <div id="movement-msg"></div>
+          <div class="form-group">
+            <label>Movement Type</label>
+            <select id="movement-type">
+              <option value="mitchell">Mitchell (Pairs)</option>
+              <option value="individual">Individual</option>
+            </select>
+          </div>
+          <p style="font-size:.85rem;color:#8b949e;margin-bottom:8px">Uses all checked-in entries automatically.</p>
+          <div class="round-controls">
+            <button class="btn btn-primary" onclick="generateMovement()">Generate Movement</button>
+            <button class="btn btn-secondary" onclick="publishMovement()">Publish to Players</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Round Control</h3>
+          <div id="round-msg"></div>
+          <div class="form-group">
+            <label>Round Number</label>
+            <input type="number" id="round-num" value="1" min="1" />
+          </div>
+          <div class="form-group">
+            <label>Timer (seconds, optional)</label>
+            <input type="number" id="round-timer" placeholder="1260" />
+          </div>
+          <div class="round-controls">
+            <button class="btn btn-primary" onclick="openRound()">Open Round</button>
+            <button class="btn btn-secondary" onclick="closeRound()">Close Round</button>
+            <button class="btn btn-secondary" onclick="pauseRound()">Pause</button>
+            <button class="btn btn-secondary" onclick="resumeRound()">Resume</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- DASHBOARD PANEL -->
+    <div class="panel" id="panel-dashboard">
+      <div id="dashboard-no-tournament" class="alert alert-info">Select a tournament above.</div>
+      <div id="dashboard-content" style="display:none">
+        <div class="stat-grid" id="dashboard-stats"></div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Missing Scores</h3>
+            <div id="missing-scores-list"><div class="empty">Loading...</div></div>
+          </div>
+          <div class="card">
+            <h3>Disputes</h3>
+            <div id="disputes-list"><div class="empty">Loading...</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Send Message</h3>
+          <div id="msg-sent"></div>
+          <div class="two-col">
+            <div class="form-group">
+              <label>Target</label>
+              <select id="msg-target-type">
+                <option value="all">All Players</option>
+                <option value="table">Table</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Table # (if table target)</label>
+              <input type="number" id="msg-table" placeholder="1" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Message</label>
+            <input id="msg-text" placeholder="Please call the director." />
+          </div>
+          <button class="btn btn-blue" onclick="sendMessage()">Send</button>
+        </div>
+
+        <div style="text-align:right;margin-bottom:8px">
+          <button class="btn btn-secondary btn-sm" onclick="loadDashboard()">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCORES PANEL -->
+    <div class="panel" id="panel-scores">
+      <div id="scores-no-tournament" class="alert alert-info">Select a tournament above.</div>
+      <div id="scores-content" style="display:none">
+        <div class="card">
+          <h3>Board Results</h3>
+          <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+            <input type="number" id="filter-round" placeholder="Round #" style="width:100px" />
+            <input type="number" id="filter-table" placeholder="Table #" style="width:100px" />
+            <select id="filter-status" style="width:160px">
+              <option value="">All statuses</option>
+              <option value="pending_confirmation">Pending</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="disputed">Disputed</option>
+              <option value="adjusted">Adjusted</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="loadScores()">Filter</button>
+          </div>
+          <div id="scores-list"><div class="empty">Loading...</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STANDINGS PANEL -->
+    <div class="panel" id="panel-standings">
+      <div id="standings-no-tournament" class="alert alert-info">Select a tournament above.</div>
+      <div id="standings-content-dir" style="display:none">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+            <h3 style="margin:0">Current Standings</h3>
+            <button class="btn btn-secondary btn-sm" onclick="loadDirectorStandings()">Refresh</button>
+          </div>
+          <div id="director-standings-table"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHART PANEL -->
+    <div class="panel" id="panel-chart">
+      <div id="chart-no-tournament" class="alert alert-info">Select a tournament above.</div>
+      <div id="chart-content-dir" style="display:none">
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+            <h3 style="margin:0">Seating Chart</h3>
+            <input type="number" id="chart-round-input" placeholder="Round #" style="width:90px" min="1" />
+            <button class="btn btn-secondary btn-sm" onclick="loadDirectorChart()">Load</button>
+            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chart-round-input').value='';loadDirectorChart()">Current Round</button>
+          </div>
+          <div id="director-chart-table"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API = '/api/v1';
+let dirToken = null;
+let currentTournamentId = null;
+
+function dirHeaders() {
+  return { 'Content-Type': 'application/json', 'X-Director-Token': dirToken };
+}
+
+async function dirFetch(path, options = {}) {
+  const res = await fetch(API + path, { headers: dirHeaders(), ...options });
+  return res.json();
+}
+
+function showAlert(elId, msg, type = 'success') {
+  document.getElementById(elId).innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
+  setTimeout(() => { const el = document.getElementById(elId); if (el) el.innerHTML = ''; }, 5000);
+}
+
+async function doDirectorLogin() {
+  const token = document.getElementById('login-token').value.trim();
+  if (!token) return;
+
+  // Test token by fetching tournament list
+  const res = await fetch(`${API}/tournaments`, { headers: { 'X-Director-Token': token } });
+  if (!res.ok && res.status === 401) {
+    document.getElementById('login-err').innerHTML = '<div class="alert alert-error">Invalid token.</div>';
+    return;
+  }
+
+  dirToken = token;
+  localStorage.setItem('bridge_dir_token', token);
+  showApp();
+}
+
+function showApp() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'flex';
+  document.getElementById('app-screen').style.flexDirection = 'column';
+  loadTournaments();
+  loadPlayers();
+}
+
+async function loadTournaments() {
+  const data = await dirFetch('/tournaments');
+  const list = document.getElementById('tournaments-list');
+  const select = document.getElementById('tournament-select');
+
+  if (!data.data || data.data.length === 0) {
+    list.innerHTML = '<div class="empty">No tournaments yet. Create one above.</div>';
+    return;
+  }
+
+  // Populate select
+  select.innerHTML = '<option value="">— Select Tournament —</option>';
+  data.data.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t.tournamentId;
+    opt.textContent = `${t.name} (${t.status})`;
+    select.appendChild(opt);
+  });
+  if (currentTournamentId) select.value = currentTournamentId;
+
+  // Table
+  list.innerHTML = `<table>
+    <thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Status</th><th>Rounds</th><th></th></tr></thead>
+    <tbody>${data.data.map(t => `<tr>
+      <td style="font-family:monospace;color:#8b949e">${t.tournamentId}</td>
+      <td>${t.name}</td>
+      <td>${t.tournamentType}</td>
+      <td><span class="badge ${statusBadge(t.status)}">${t.status}</span></td>
+      <td>${t.numberOfRounds}</td>
+      <td><button class="btn btn-secondary btn-sm" onclick="selectTournament('${t.tournamentId}')">Select</button></td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+function statusBadge(status) {
+  return { draft: 'badge-gray', check_in_open: 'badge-blue', ready: 'badge-blue', in_progress: 'badge-green', paused: 'badge-yellow', completed: 'badge-gray', cancelled: 'badge-red' }[status] || 'badge-gray';
+}
+
+function selectTournament(tid) {
+  currentTournamentId = tid;
+  document.getElementById('tournament-select').value = tid;
+  document.getElementById('setup-no-tournament').style.display = 'none';
+  document.getElementById('setup-content').style.display = 'block';
+  document.getElementById('dashboard-no-tournament').style.display = 'none';
+  document.getElementById('dashboard-content').style.display = 'block';
+  document.getElementById('scores-no-tournament').style.display = 'none';
+  document.getElementById('scores-content').style.display = 'block';
+  document.getElementById('standings-no-tournament').style.display = 'none';
+  document.getElementById('standings-content-dir').style.display = 'block';
+  document.getElementById('chart-no-tournament').style.display = 'none';
+  document.getElementById('chart-content-dir').style.display = 'block';
+  loadEntries();
+  loadDashboard();
+}
+
+async function createTournament() {
+  const name = document.getElementById('t-name').value.trim();
+  if (!name) { showAlert('create-tournament-msg', 'Name is required.', 'error'); return; }
+
+  const body = {
+    name,
+    venue: document.getElementById('t-venue').value || undefined,
+    tournamentType: document.getElementById('t-type').value,
+    numberOfRounds: parseInt(document.getElementById('t-rounds').value),
+    boardsPerRound: parseInt(document.getElementById('t-bpr').value),
+    totalBoards: parseInt(document.getElementById('t-total').value) || undefined,
+    confirmationRequired: document.getElementById('t-confirm').checked
+  };
+
+  const res = await dirFetch('/tournaments', { method: 'POST', body: JSON.stringify(body) });
+  if (res.error) { showAlert('create-tournament-msg', res.error.message, 'error'); return; }
+
+  showAlert('create-tournament-msg', `Tournament created: ${res.data.tournamentId}`, 'success');
+  loadTournaments();
+}
+
+async function loadPlayers() {
+  const incl = document.getElementById('show-inactive-toggle')?.checked;
+  const qs = incl ? '?includeInactive=true' : '';
+  const data = await dirFetch('/players' + qs);
+  renderPlayers(data.data || []);
+}
+
+async function searchPlayers() {
+  const q    = document.getElementById('player-search').value.trim();
+  const incl = document.getElementById('show-inactive-toggle')?.checked;
+  let qs = q ? `?search=${encodeURIComponent(q)}` : '';
+  if (incl) qs += (qs ? '&' : '?') + 'includeInactive=true';
+  const data = await dirFetch('/players' + qs);
+  renderPlayers(data.data || []);
+}
+
+function renderPlayers(players) {
+  const list = document.getElementById('players-list');
+  if (players.length === 0) { list.innerHTML = '<div class="empty">No players found.</div>'; return; }
+  list.innerHTML = `<table>
+    <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Member ID</th><th></th></tr></thead>
+    <tbody>${players.map(p => `<tr class="${p.isActive ? '' : 'player-inactive'}">
+      <td style="font-family:monospace;color:#8b949e">${p.playerId}</td>
+      <td>${p.fullName}${p.isActive ? '' : ' <span style="color:#555;font-size:.75rem">(inactive)</span>'}</td>
+      <td>${p.email || '—'}</td>
+      <td>${p.memberId || '—'}</td>
+      <td>
+        ${p.isActive
+          ? `<button class="btn btn-sm btn-secondary" onclick="setPlayerActive('${p.playerId}', false)">Deactivate</button>`
+          : `<button class="btn btn-sm btn-primary" onclick="setPlayerActive('${p.playerId}', true)">Activate</button>`
+        }
+      </td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+async function setPlayerActive(playerId, isActive) {
+  const res = await dirFetch(`/players/${playerId}`, {
+    method: 'PATCH', body: JSON.stringify({ isActive })
+  });
+  if (res.error) { alert(res.error.message); return; }
+  searchPlayers();
+}
+
+async function addPlayer() {
+  const name = document.getElementById('p-name').value.trim();
+  if (!name) { showAlert('add-player-msg', 'Name is required.', 'error'); return; }
+
+  const body = {
+    fullName: name,
+    email: document.getElementById('p-email').value || undefined,
+    phone: document.getElementById('p-phone').value || undefined,
+    memberId: document.getElementById('p-memberid').value || undefined
+  };
+
+  const res = await dirFetch('/players', { method: 'POST', body: JSON.stringify(body) });
+  if (res.error) { showAlert('add-player-msg', res.error.message, 'error'); return; }
+
+  showAlert('add-player-msg', `Player created: ${res.data.playerId} — ${res.data.fullName}`, 'success');
+  ['p-name','p-email','p-phone','p-memberid'].forEach(id => document.getElementById(id).value = '');
+  loadPlayers();
+}
+
+async function registerEntry() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const type = document.getElementById('entry-type').value;
+  const p1 = document.getElementById('entry-p1').value.trim();
+  if (!p1) { showAlert('register-entry-msg', 'Player 1 ID is required.', 'error'); return; }
+
+  const members = [{ playerId: p1, memberOrder: 1, isPrimaryContact: true }];
+  if (type === 'pair') {
+    const p2 = document.getElementById('entry-p2').value.trim();
+    if (!p2) { showAlert('register-entry-msg', 'Player 2 ID is required for pairs.', 'error'); return; }
+    members.push({ playerId: p2, memberOrder: 2, isPrimaryContact: false });
+  }
+
+  const body = { entryType: type, members };
+  const res = await dirFetch(`/tournaments/${tid}/entries`, { method: 'POST', body: JSON.stringify(body) });
+  if (res.error) { showAlert('register-entry-msg', res.error.message, 'error'); return; }
+
+  showAlert('register-entry-msg', `Entry registered: ${res.data.entryId}`, 'success');
+  loadEntries();
+}
+
+async function loadEntries() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const data = await dirFetch(`/tournaments/${tid}/entries`);
+  const list = document.getElementById('entries-list');
+  if (!data.data || data.data.length === 0) { list.innerHTML = '<div class="empty">No entries yet.</div>'; return; }
+
+  list.innerHTML = `<table>
+    <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Check-in</th><th>Actions</th><th>Tokens</th></tr></thead>
+    <tbody>${data.data.map(e => `<tr>
+      <td>${e.entryNumber}</td>
+      <td>${e.displayName || '—'}</td>
+      <td>${e.entryType}</td>
+      <td><span class="badge ${e.checkInStatus === 'checked_in' ? 'badge-green' : 'badge-gray'}">${e.checkInStatus}</span></td>
+      <td style="display:flex;gap:4px;flex-wrap:wrap;align-items:flex-start">
+        ${e.checkInStatus !== 'checked_in' ? `<button class="btn btn-sm btn-primary" onclick="checkInEntry('${e.entryId}')">Check In</button>` : ''}
+        <button class="btn btn-sm" style="background:#b91c1c;color:#fff" onclick="removeEntry('${e.entryId}')">Remove</button>
+      </td>
+      <td>${(e.members || []).map(m => {
+        const cached = tokenCache[m.playerId];
+        return `<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:3px">
+          <span style="font-size:.78rem;color:#8b949e;min-width:60px">${m.fullName}:</span>
+          <button id="gen-btn-${m.playerId}" class="btn btn-sm btn-secondary" onclick="genToken('${m.playerId}')">${cached ? '↻' : 'Token'}</button>
+          <button id="copy-token-${m.playerId}" class="btn btn-sm" style="background:#1a7f37;color:#fff${cached ? '' : ';display:none'}" onclick="copyPlayerToken('${m.playerId}')">Copy Token</button>
+          <button id="copy-url-${m.playerId}" class="btn btn-sm btn-blue" style="${cached ? '' : 'display:none'}" onclick="copyPlayerUrl('${m.playerId}')">Copy URL</button>
+        </div>`;
+      }).join('')}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+async function checkInEntry(entryId) {
+  const tid = currentTournamentId;
+  await dirFetch(`/tournaments/${tid}/director/check-in`, { method: 'POST', body: JSON.stringify({ entryId, checkInStatus: 'checked_in' }) });
+  loadEntries();
+}
+
+async function removeEntry(entryId) {
+  if (!confirm('Remove this entry from the tournament?')) return;
+  const tid = currentTournamentId;
+  const res = await dirFetch(`/tournaments/${tid}/entries/${entryId}`, { method: 'DELETE' });
+  if (res.error) { alert(res.error.message); return; }
+  loadEntries();
+}
+
+const tokenCache = {}; // { playerId: { token, url } }
+
+async function genToken(playerId) {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const res = await dirFetch(`/tournaments/${tid}/access-tokens`, { method: 'POST', body: JSON.stringify({ playerId }) });
+  if (res.error) { alert(res.error.message); return; }
+
+  const token = res.data.token;
+  const url = `${location.origin}/player?tid=${tid}&token=${token}`;
+  tokenCache[playerId] = { token, url };
+
+  const genBtn = document.getElementById(`gen-btn-${playerId}`);
+  const copyTokenBtn = document.getElementById(`copy-token-${playerId}`);
+  const copyUrlBtn = document.getElementById(`copy-url-${playerId}`);
+  if (genBtn) genBtn.textContent = '↻';
+  if (copyTokenBtn) copyTokenBtn.style.display = '';
+  if (copyUrlBtn) copyUrlBtn.style.display = '';
+}
+
+function copyPlayerToken(playerId) {
+  const c = tokenCache[playerId];
+  if (c) navigator.clipboard.writeText(c.token);
+}
+
+function copyPlayerUrl(playerId) {
+  const c = tokenCache[playerId];
+  if (c) navigator.clipboard.writeText(c.url);
+}
+
+async function generateMovement() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+
+  // Get all checked-in entries
+  const entriesData = await dirFetch(`/tournaments/${tid}/entries?checkInStatus=checked_in`);
+  const entries = entriesData.data || [];
+  if (entries.length === 0) { showAlert('movement-msg', 'No checked-in entries found.', 'error'); return; }
+
+  const entryIds = entries.map(e => e.entryId);
+  const movementType = document.getElementById('movement-type').value;
+
+  const tournamentData = await dirFetch(`/tournaments/${tid}`);
+  const t = tournamentData.data;
+
+  const body = {
+    movementType,
+    entryIds,
+    boardsPerRound: t.boardsPerRound,
+    numberOfRounds: t.numberOfRounds
+  };
+
+  const res = await dirFetch(`/tournaments/${tid}/movement/generate`, { method: 'POST', body: JSON.stringify(body) });
+  if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
+
+  showAlert('movement-msg', `Movement generated: ${res.data.roundsGenerated} rounds, ${res.data.tablesPerRound} tables per round.`, 'success');
+}
+
+async function publishMovement() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const res = await dirFetch(`/tournaments/${tid}/movement/publish`, { method: 'POST', body: JSON.stringify({}) });
+  if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
+  showAlert('movement-msg', 'Movement published to players.', 'success');
+}
+
+async function openRound() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const rn = parseInt(document.getElementById('round-num').value);
+  const timer = parseInt(document.getElementById('round-timer').value) || undefined;
+
+  const res = await dirFetch(`/tournaments/${tid}/rounds/${rn}/open`, { method: 'POST', body: JSON.stringify({ timerDurationSeconds: timer }) });
+  if (res.error) { showAlert('round-msg', res.error.message, 'error'); return; }
+  showAlert('round-msg', `Round ${rn} opened.`, 'success');
+}
+
+async function closeRound() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const rn = parseInt(document.getElementById('round-num').value);
+  const res = await dirFetch(`/tournaments/${tid}/rounds/${rn}/close`, { method: 'POST', body: '{}' });
+  if (res.error) { showAlert('round-msg', res.error.message, 'error'); return; }
+  showAlert('round-msg', `Round ${rn} closed.`, 'success');
+}
+
+async function pauseRound() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const rn = parseInt(document.getElementById('round-num').value);
+  await dirFetch(`/tournaments/${tid}/rounds/${rn}/pause`, { method: 'POST', body: '{}' });
+  showAlert('round-msg', `Round ${rn} paused.`, 'success');
+}
+
+async function resumeRound() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const rn = parseInt(document.getElementById('round-num').value);
+  await dirFetch(`/tournaments/${tid}/rounds/${rn}/resume`, { method: 'POST', body: '{}' });
+  showAlert('round-msg', `Round ${rn} resumed.`, 'success');
+}
+
+async function loadDashboard() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+
+  const [dashData, missingData, disputeData] = await Promise.all([
+    dirFetch(`/tournaments/${tid}/director/dashboard`),
+    dirFetch(`/tournaments/${tid}/director/missing-scores`),
+    dirFetch(`/tournaments/${tid}/director/disputes`)
+  ]);
+
+  if (dashData.data) {
+    const d = dashData.data;
+    document.getElementById('dashboard-stats').innerHTML = [
+      { label: 'Status', value: d.tournamentStatus },
+      { label: 'Current Round', value: d.currentRound || '—' },
+      { label: 'Missing Scores', value: d.missingScores },
+      { label: 'Pending', value: d.pendingConfirmations },
+      { label: 'Disputes', value: d.disputedResults },
+      { label: 'Checked In', value: `${d.checkedInEntries}/${d.activeEntries}` }
+    ].map(s => `<div class="stat-card"><div class="stat-value">${s.value}</div><div class="stat-label">${s.label}</div></div>`).join('');
+  }
+
+  const missing = missingData.data || [];
+  document.getElementById('missing-scores-list').innerHTML = missing.length === 0
+    ? '<div class="empty">All scores entered!</div>'
+    : `<table><thead><tr><th>Round</th><th>Table</th><th>Board</th></tr></thead><tbody>${missing.map(m => `<tr><td>${m.roundNumber}</td><td>${m.tableNumber}</td><td>${m.boardNumber}</td></tr>`).join('')}</tbody></table>`;
+
+  const disputes = disputeData.data || [];
+  document.getElementById('disputes-list').innerHTML = disputes.length === 0
+    ? '<div class="empty">No disputes.</div>'
+    : disputes.map(d => `<div class="card" style="margin-bottom:8px">
+        <b>Round ${d.roundNumber} · Table ${d.tableNumber} · Board ${d.boardNumber}</b>
+        <p style="font-size:.8rem;color:#8b949e;margin-top:4px">${d.disputeReason || 'No reason given'}</p>
+        <button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="overrideResult('${d.boardResultId}')">Override</button>
+      </div>`).join('');
+}
+
+async function overrideResult(brId) {
+  const tid = currentTournamentId;
+  const reason = prompt('Reason for override:');
+  await dirFetch(`/tournaments/${tid}/director/board-results/${brId}/override`, {
+    method: 'POST',
+    body: JSON.stringify({ status: 'adjusted', adjustmentType: 'director_ruling', reason })
+  });
+  loadDashboard();
+}
+
+async function sendMessage() {
+  const tid = currentTournamentId;
+  const targetType = document.getElementById('msg-target-type').value;
+  const tableNum = parseInt(document.getElementById('msg-table').value) || undefined;
+  const text = document.getElementById('msg-text').value.trim();
+  if (!text) return;
+
+  const res = await dirFetch(`/tournaments/${tid}/director/messages`, {
+    method: 'POST',
+    body: JSON.stringify({ targetType, targetTableNumber: tableNum, messageText: text })
+  });
+  if (res.error) { showAlert('msg-sent', res.error.message, 'error'); return; }
+  showAlert('msg-sent', 'Message sent!', 'success');
+  document.getElementById('msg-text').value = '';
+}
+
+async function loadScores() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const round = document.getElementById('filter-round').value;
+  const table = document.getElementById('filter-table').value;
+  const status = document.getElementById('filter-status').value;
+
+  let qs = [];
+  if (round) qs.push(`roundNumber=${round}`);
+  if (table) qs.push(`tableNumber=${table}`);
+  if (status) qs.push(`status=${status}`);
+
+  const data = await dirFetch(`/tournaments/${tid}/board-results${qs.length ? '?' + qs.join('&') : ''}`);
+  const list = document.getElementById('scores-list');
+  if (!data.data || data.data.length === 0) { list.innerHTML = '<div class="empty">No results found.</div>'; return; }
+
+  list.innerHTML = `<table>
+    <thead><tr><th>Round</th><th>Table</th><th>Board</th><th>Contract</th><th>Score (NS)</th><th>Status</th><th></th></tr></thead>
+    <tbody>${data.data.map(r => `<tr>
+      <td>${r.roundNumber}</td>
+      <td>${r.tableNumber}</td>
+      <td>${r.boardNumber}</td>
+      <td>${r.contractLevel || '?'}${r.contractStrain || ''} by ${r.declarerDirection || '?'}</td>
+      <td>${r.calculatedRawScore !== null ? r.calculatedRawScore : '—'}</td>
+      <td><span class="badge ${scoreStatusBadge(r.status)}">${r.status}</span></td>
+      <td>${r.status !== 'confirmed' && r.status !== 'adjusted' ? `<button class="btn btn-sm btn-primary" onclick="overrideResult('${r.boardResultId}')">Override</button>` : ''}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+function scoreStatusBadge(s) {
+  return { confirmed: 'badge-green', pending_confirmation: 'badge-yellow', disputed: 'badge-red', adjusted: 'badge-blue', entered: 'badge-gray' }[s] || 'badge-gray';
+}
+
+async function loadDirectorStandings() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const data = await dirFetch(`/tournaments/${tid}/standings`);
+  const el = document.getElementById('director-standings-table');
+  const rows = data.data ? data.data.rows : [];
+
+  if (!rows || rows.length === 0) { el.innerHTML = '<div class="empty">No standings yet.</div>'; return; }
+
+  el.innerHTML = `<table>
+    <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Matchpoints</th><th>%</th><th>Boards</th></tr></thead>
+    <tbody>${rows.map(r => `<tr>
+      <td style="font-weight:700;color:#58a6ff">${r.rank}</td>
+      <td>${r.displayName}</td>
+      <td>${r.entryType}</td>
+      <td>${r.matchpoints.toFixed(1)}</td>
+      <td>${r.percentage.toFixed(1)}%</td>
+      <td>${r.boardsCounted}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+async function loadDirectorChart() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const roundNum = document.getElementById('chart-round-input')?.value;
+  const qs = roundNum ? `?roundNumber=${roundNum}` : '';
+  const data = await dirFetch(`/tournaments/${tid}/seating-chart${qs}`);
+  const el = document.getElementById('director-chart-table');
+  if (!el) return;
+
+  const { roundNumber, roundStatus, tables } = data.data || {};
+  if (!roundNumber || !tables || tables.length === 0) {
+    el.innerHTML = '<div class="empty">No movement generated yet.</div>';
+    return;
+  }
+
+  const statusColor = roundStatus === 'open' ? '#2ecc71' : '#f39c12';
+  const vulTable = ['None','NS','EW','Both','NS','EW','Both','None','EW','Both','None','NS','Both','None','NS','EW'];
+  const vulColor = { None:'#8b949e', NS:'#e94560', EW:'#58a6ff', Both:'#d4ac0d' };
+
+  el.innerHTML = `
+    <div style="margin-bottom:12px;font-size:.85rem;color:#aaa">
+      Round ${roundNumber}
+      <span style="background:${statusColor}22;color:${statusColor};border-radius:4px;padding:2px 8px;font-size:.75rem;font-weight:700;margin-left:6px">${roundStatus}</span>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:.88rem">
+      <thead>
+        <tr style="border-bottom:2px solid #30363d;color:#8b949e;text-align:left">
+          <th style="padding:8px 6px">Table</th>
+          <th style="padding:8px 6px">Boards</th>
+          <th style="padding:8px 6px">Vul</th>
+          <th style="padding:8px 6px">NS</th>
+          <th style="padding:8px 6px">EW</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${tables.map(t => {
+          const ns = t.seats.filter(s => s.seat === 'N' || s.seat === 'S');
+          const ew = t.seats.filter(s => s.seat === 'E' || s.seat === 'W');
+          const boardStr = t.boards.length
+            ? (t.boards.length === 1 ? `${t.boards[0]}` : `${t.boards[0]}–${t.boards[t.boards.length-1]}`)
+            : '—';
+          // Vulnerability of first board
+          const vul = t.boards.length ? vulTable[(t.boards[0]-1)%16] : '—';
+          const vc = vulColor[vul] || '#8b949e';
+          const nameLine = (seats) => seats.map(s =>
+            `<span style="color:#ccc">${s.seat}:</span> ${s.fullName}`
+          ).join(' &nbsp;·&nbsp; ');
+          return `<tr style="border-bottom:1px solid #21262d">
+            <td style="padding:8px 6px;font-weight:700;color:#e94560">Table ${t.tableNumber}</td>
+            <td style="padding:8px 6px;color:#aaa">${boardStr}</td>
+            <td style="padding:8px 6px"><span style="color:${vc};font-weight:600;font-size:.75rem">${vul}</span></td>
+            <td style="padding:8px 6px">${nameLine(ns)}</td>
+            <td style="padding:8px 6px">${nameLine(ew)}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>`;
+}
+
+function showPanel(name) {
+  document.querySelectorAll('.panel').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach((el, i) => {
+    el.classList.toggle('active', ['tournaments','players','setup','dashboard','scores','standings','chart'][i] === name);
+  });
+  document.getElementById('panel-' + name).classList.add('active');
+
+  if (name === 'dashboard') loadDashboard();
+  if (name === 'scores') loadScores();
+  if (name === 'standings') loadDirectorStandings();
+  if (name === 'players') loadPlayers();
+  if (name === 'setup') loadEntries();
+}
+
+// Init
+const savedToken = localStorage.getItem('bridge_dir_token');
+if (savedToken) {
+  dirToken = savedToken;
+  showApp();
+}
+</script>
+</body>
+</html>

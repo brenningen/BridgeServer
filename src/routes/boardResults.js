@@ -1,0 +1,361 @@
+// src/routes/boardResults.js
+// Board result entry, confirmation, dispute, edit, and adjustment endpoints.
+
+const express = require('express');
+const { getDb } = require('../db/database');
+const { requireDirector, requirePlayer, requireAuth } = require('../middleware/auth');
+const { calculateRawScore } = require('../services/scoring');
+const { recalculateStandings } = require('../services/standingsCalculator');
+const { broadcast } = require('../realtime/events');
+
+const router = express.Router();
+
+function formatResult(row) {
+  return {
+    boardResultId: `br_${row.id}`,
+    roundNumber: row.round_number,
+    tableNumber: row.table_number,
+    boardNumber: row.board_number,
+    contractLevel: row.contract_level,
+    contractStrain: row.contract_strain,
+    doubledState: row.doubled_state,
+    declarerDirection: row.declarer_direction,
+    trickDelta: row.trick_delta,
+    calculatedRawScore: row.calculated_raw_score,
+    scoreDirection: row.score_direction,
+    status: row.status,
+    enteredByPlayerId: row.entered_by_player_id ? `pl_${row.entered_by_player_id}` : null,
+    confirmedByPlayerId: row.confirmed_by_player_id ? `pl_${row.confirmed_by_player_id}` : null,
+    confirmedAt: row.confirmed_at,
+    disputeReason: row.dispute_reason,
+    assignedNsScore: row.assigned_ns_score,
+    assignedEwScore: row.assigned_ew_score,
+    adjustmentType: row.adjustment_type,
+    adjustmentReason: row.adjustment_reason,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+// Create entry mappings for a board result based on who is seated at the table that round.
+function createEntryMappings(db, boardResultId, tournamentId, roundNumber, tableNumber) {
+  const assignment = db.prepare(`
+    SELECT ta.id FROM table_assignments ta
+    JOIN rounds r ON r.id = ta.round_id
+    WHERE ta.tournament_id = ? AND r.round_number = ? AND ta.table_number = ?
+    LIMIT 1
+  `).get(tournamentId, roundNumber, tableNumber);
+
+  if (!assignment) return [];
+
+  const seats = db.prepare(
+    'SELECT * FROM table_seats WHERE table_assignment_id = ?'
+  ).all(assignment.id);
+
+  const insertMapping = db.prepare(`
+    INSERT INTO board_result_entry_mappings (board_result_id, entry_id, seat, compass_group, score_direction)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const mappings = [];
+  for (const seat of seats) {
+    if (!seat.entry_id) continue;
+    const compassGroup = (seat.seat === 'N' || seat.seat === 'S') ? 'NS' : 'EW';
+    const scoreDirection = compassGroup;
+    insertMapping.run(boardResultId, seat.entry_id, seat.seat, compassGroup, scoreDirection);
+    mappings.push({
+      entryId: `e_${seat.entry_id}`,
+      seat: seat.seat,
+      compassGroup,
+      scoreDirection
+    });
+  }
+  return mappings;
+}
+
+// POST /tournaments/:tournamentId/board-results
+router.post('/:tournamentId/board-results', requireAuth, function enterBoardResult(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const {
+    roundNumber, tableNumber, boardNumber,
+    contractLevel, contractStrain, doubledState,
+    declarerDirection, trickDelta, passedOut
+  } = req.body;
+
+  if (!roundNumber || !tableNumber || !boardNumber) {
+    return res.sendError('validation_error', 'roundNumber, tableNumber, and boardNumber are required.');
+  }
+
+  // If player is submitting, verify they are seated at this table in this round
+  if (req.playerId) {
+    const seatCheck = db.prepare(`
+      SELECT ts.id FROM table_seats ts
+      JOIN table_assignments ta ON ta.id = ts.table_assignment_id
+      JOIN rounds r ON r.id = ta.round_id
+      WHERE ts.player_id = ? AND ta.tournament_id = ? AND r.round_number = ? AND ta.table_number = ?
+    `).get(req.playerId, tid, roundNumber, tableNumber);
+    if (!seatCheck) {
+      return res.sendError('forbidden', 'You are not seated at this table in this round.', { roundNumber, tableNumber }, 403);
+    }
+  }
+
+  const isPassedOut = !!passedOut;
+  const doubled = isPassedOut ? 'undoubled' : (doubledState || 'undoubled');
+  let rawScore = isPassedOut ? 0 : null;
+  let scoreDir = null;
+  if (!isPassedOut && contractLevel && contractStrain && declarerDirection && trickDelta !== undefined) {
+    rawScore = calculateRawScore(contractLevel, contractStrain, doubled, declarerDirection, trickDelta);
+    scoreDir = (['N', 'S'].includes(declarerDirection)) ? 'NS' : 'EW';
+  }
+
+  const enteredBy = req.playerId || null;
+  const tournament = db.prepare('SELECT confirmation_required FROM tournaments WHERE id = ?').get(tid);
+  const needsConfirmation = tournament && tournament.confirmation_required;
+  // Passed-out boards are always auto-confirmed (no contract to dispute)
+  const initialStatus = (isPassedOut || req.isDirector || !needsConfirmation) ? 'confirmed' : 'pending_confirmation';
+
+  const submit = db.transaction(() => {
+    const result = db.prepare(`
+      INSERT INTO board_results
+        (tournament_id, round_number, table_number, board_number,
+         contract_level, contract_strain, doubled_state, declarer_direction,
+         trick_delta, calculated_raw_score, score_direction, status, entered_by_player_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      tid, roundNumber, tableNumber, boardNumber,
+      isPassedOut ? null : (contractLevel || null),
+      isPassedOut ? 'P' : (contractStrain || null),
+      doubled,
+      isPassedOut ? null : (declarerDirection || null),
+      isPassedOut ? null : (trickDelta !== undefined ? trickDelta : null),
+      rawScore, scoreDir,
+      initialStatus, enteredBy
+    );
+
+    const brId = result.lastInsertRowid;
+    const mappings = createEntryMappings(db, brId, tid, roundNumber, tableNumber);
+
+    return { brId, mappings };
+  });
+
+  const { brId, mappings } = submit();
+
+  // Recalculate standings if confirmed immediately
+  if (initialStatus === 'confirmed') {
+    try { recalculateStandings(tid); } catch (e) { /* non-fatal */ }
+    broadcast(`t_${tid}`, 'standings.updated', { roundNumber, isProvisional: true });
+  }
+
+  broadcast(`t_${tid}`, 'board_result.entered', { tournamentId: `t_${tid}`, roundNumber, tableNumber, boardNumber });
+
+  const eventType = initialStatus === 'pending_confirmation' ? 'board_result.confirmation_requested' : 'board_result.confirmed';
+  broadcast(`t_${tid}`, eventType, { boardResultId: `br_${brId}`, roundNumber, tableNumber, boardNumber });
+
+  return res.sendData({
+    boardResultId: `br_${brId}`,
+    roundNumber,
+    tableNumber,
+    boardNumber,
+    calculatedRawScore: rawScore,
+    status: initialStatus,
+    scoreDirection: scoreDir,
+    affectedEntries: mappings.map(m => ({ entryId: m.entryId, seat: m.seat, compassGroup: m.compassGroup }))
+  }, 201);
+});
+
+// GET /tournaments/:tournamentId/board-results
+router.get('/:tournamentId/board-results', function listBoardResults(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const { roundNumber, tableNumber, boardNumber, status, entryId, playerId } = req.query;
+
+  let query = 'SELECT DISTINCT br.* FROM board_results br';
+  const params = [tid];
+  const joins = [];
+  const wheres = ['br.tournament_id = ?'];
+
+  if (entryId) {
+    joins.push('JOIN board_result_entry_mappings brem ON brem.board_result_id = br.id');
+    wheres.push('brem.entry_id = ?');
+    params.splice(0, 0); // keep tid first
+    params.push(parseInt(entryId.replace('e_', '')));
+  }
+  if (playerId) {
+    joins.push('JOIN board_result_entry_mappings brem2 ON brem2.board_result_id = br.id');
+    joins.push('JOIN entry_members em ON em.entry_id = brem2.entry_id');
+    wheres.push('em.player_id = ?');
+    params.push(parseInt(playerId.replace('pl_', '')));
+  }
+
+  if (roundNumber) { wheres.push('br.round_number = ?'); params.push(parseInt(roundNumber)); }
+  if (tableNumber) { wheres.push('br.table_number = ?'); params.push(parseInt(tableNumber)); }
+  if (boardNumber) { wheres.push('br.board_number = ?'); params.push(parseInt(boardNumber)); }
+  if (status) { wheres.push('br.status = ?'); params.push(status); }
+
+  const fullQuery = `SELECT DISTINCT br.* FROM board_results br ${joins.join(' ')} WHERE ${wheres.join(' AND ')} ORDER BY br.round_number, br.table_number, br.board_number`;
+
+  // Rebuild params in correct order
+  const orderedParams = [tid];
+  if (entryId) orderedParams.push(parseInt(entryId.replace('e_', '')));
+  if (playerId) orderedParams.push(parseInt(playerId.replace('pl_', '')));
+  if (roundNumber) orderedParams.push(parseInt(roundNumber));
+  if (tableNumber) orderedParams.push(parseInt(tableNumber));
+  if (boardNumber) orderedParams.push(parseInt(boardNumber));
+  if (status) orderedParams.push(status);
+
+  const rows = db.prepare(fullQuery).all(...orderedParams);
+  return res.sendData(rows.map(formatResult));
+});
+
+// GET /tournaments/:tournamentId/board-results/:boardResultId
+router.get('/:tournamentId/board-results/:boardResultId', function getBoardResult(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const brid = parseInt(req.params.boardResultId.replace('br_', ''));
+  const row = db.prepare('SELECT * FROM board_results WHERE id = ? AND tournament_id = ?').get(brid, tid);
+  if (!row) return res.sendError('not_found', 'Board result not found.', undefined, 404);
+
+  const mappings = db.prepare(`
+    SELECT brem.*, e.display_name FROM board_result_entry_mappings brem
+    LEFT JOIN entries e ON e.id = brem.entry_id
+    WHERE brem.board_result_id = ?
+  `).all(brid);
+
+  const data = {
+    ...formatResult(row),
+    entryMappings: mappings.map(m => ({
+      entryId: `e_${m.entry_id}`,
+      seat: m.seat,
+      compassGroup: m.compass_group,
+      scoreDirection: m.score_direction
+    }))
+  };
+  return res.sendData(data);
+});
+
+// PATCH /tournaments/:tournamentId/board-results/:boardResultId
+router.patch('/:tournamentId/board-results/:boardResultId', requireAuth, function editBoardResult(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const brid = parseInt(req.params.boardResultId.replace('br_', ''));
+  const row = db.prepare('SELECT * FROM board_results WHERE id = ? AND tournament_id = ?').get(brid, tid);
+  if (!row) return res.sendError('not_found', 'Board result not found.', undefined, 404);
+
+  if (!req.isDirector && row.status !== 'pending_confirmation') {
+    return res.sendError('forbidden', 'Only pending_confirmation results can be edited by players.', undefined, 403);
+  }
+
+  const fieldMap = {
+    contractLevel: 'contract_level',
+    contractStrain: 'contract_strain',
+    doubledState: 'doubled_state',
+    declarerDirection: 'declarer_direction',
+    trickDelta: 'trick_delta'
+  };
+
+  const sets = ["updated_at = datetime('now')"];
+  const values = [];
+  for (const [key, col] of Object.entries(fieldMap)) {
+    if (req.body[key] !== undefined) {
+      sets.push(`${col} = ?`);
+      values.push(req.body[key]);
+    }
+  }
+
+  values.push(brid);
+  db.prepare(`UPDATE board_results SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+
+  // Recalculate raw score if contract fields changed
+  const updated = db.prepare('SELECT * FROM board_results WHERE id = ?').get(brid);
+  if (updated.contract_level && updated.contract_strain && updated.declarer_direction && updated.trick_delta !== null) {
+    const newScore = calculateRawScore(
+      updated.contract_level, updated.contract_strain,
+      updated.doubled_state || 'undoubled', updated.declarer_direction, updated.trick_delta
+    );
+    db.prepare('UPDATE board_results SET calculated_raw_score = ? WHERE id = ?').run(newScore, brid);
+  }
+
+  const final = db.prepare('SELECT * FROM board_results WHERE id = ?').get(brid);
+  return res.sendData(formatResult(final));
+});
+
+// POST /tournaments/:tournamentId/board-results/:boardResultId/confirm
+router.post('/:tournamentId/board-results/:boardResultId/confirm', requireAuth, function confirmResult(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const brid = parseInt(req.params.boardResultId.replace('br_', ''));
+  const row = db.prepare('SELECT * FROM board_results WHERE id = ? AND tournament_id = ?').get(brid, tid);
+  if (!row) return res.sendError('not_found', 'Board result not found.', undefined, 404);
+
+  if (row.status !== 'pending_confirmation' && !req.isDirector) {
+    return res.sendError('validation_error', `Result is in status "${row.status}" and cannot be confirmed.`);
+  }
+
+  const confirmedAt = new Date().toISOString();
+  db.prepare(`
+    UPDATE board_results
+    SET status = 'confirmed', confirmed_by_player_id = ?, confirmed_at = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(req.playerId || null, confirmedAt, brid);
+
+  try { recalculateStandings(tid); } catch (e) { /* non-fatal */ }
+
+  broadcast(`t_${tid}`, 'board_result.confirmed', { boardResultId: `br_${brid}` });
+  broadcast(`t_${tid}`, 'standings.updated', { roundNumber: row.round_number, isProvisional: true });
+
+  return res.sendData({
+    boardResultId: `br_${brid}`,
+    status: 'confirmed',
+    confirmedByPlayerId: req.playerId ? `pl_${req.playerId}` : null,
+    confirmedAt
+  });
+});
+
+// POST /tournaments/:tournamentId/board-results/:boardResultId/dispute
+router.post('/:tournamentId/board-results/:boardResultId/dispute', requireAuth, function disputeResult(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const brid = parseInt(req.params.boardResultId.replace('br_', ''));
+  const row = db.prepare('SELECT * FROM board_results WHERE id = ? AND tournament_id = ?').get(brid, tid);
+  if (!row) return res.sendError('not_found', 'Board result not found.', undefined, 404);
+
+  const { reason } = req.body;
+  db.prepare(`
+    UPDATE board_results SET status = 'disputed', dispute_reason = ?, updated_at = datetime('now') WHERE id = ?
+  `).run(reason || null, brid);
+
+  broadcast(`t_${tid}`, 'board_result.disputed', { boardResultId: `br_${brid}` });
+  return res.sendData({ boardResultId: `br_${brid}`, status: 'disputed' });
+});
+
+// GET /tournaments/:tournamentId/my-board-results
+router.get('/:tournamentId/my-board-results', requirePlayer, function myBoardResults(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+
+  const entry = db.prepare(`
+    SELECT e.id FROM entries e
+    JOIN entry_members em ON em.entry_id = e.id
+    WHERE em.player_id = ? AND e.tournament_id = ? AND e.deleted_at IS NULL
+    LIMIT 1
+  `).get(req.playerId, tid);
+
+  if (!entry) return res.sendData([]);
+
+  const results = db.prepare(`
+    SELECT br.*, brem.seat, brem.compass_group, brem.score_direction
+    FROM board_result_entry_mappings brem
+    JOIN board_results br ON br.id = brem.board_result_id
+    WHERE brem.entry_id = ? AND br.tournament_id = ?
+    ORDER BY br.round_number, br.board_number
+  `).all(entry.id, tid);
+
+  return res.sendData(results.map(r => ({
+    ...formatResult(r),
+    seat: r.seat,
+    compassGroup: r.compass_group
+  })));
+});
+
+module.exports = router;

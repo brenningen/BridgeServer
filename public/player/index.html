@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bridge Player</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; }
+
+    #login-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+    .login-card { background: #16213e; border-radius: 12px; padding: 40px; max-width: 420px; width: 90%; }
+    .login-card h1 { color: #e94560; margin-bottom: 8px; font-size: 1.8rem; }
+    .login-card p { color: #aaa; margin-bottom: 24px; font-size: .9rem; }
+
+    #app-screen { display: none; flex-direction: column; min-height: 100vh; }
+    .top-bar { background: #0f3460; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
+    .top-bar h2 { font-size: 1rem; color: #e94560; }
+    .player-name { font-size: .85rem; color: #aaa; }
+
+    .tabs { display: flex; background: #16213e; overflow-x: auto; }
+    .tab { padding: 12px 16px; cursor: pointer; font-size: .85rem; color: #aaa; white-space: nowrap; border-bottom: 3px solid transparent; transition: all .2s; }
+    .tab.active { color: #e94560; border-bottom-color: #e94560; }
+
+    .tab-content { display: none; padding: 16px; flex: 1; }
+    .tab-content.active { display: block; }
+
+    .card { background: #16213e; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .card h3 { font-size: 1rem; margin-bottom: 12px; color: #e0e0e0; }
+    .big-number { font-size: 3rem; font-weight: 700; color: #e94560; text-align: center; }
+    .label { font-size: .75rem; color: #aaa; text-align: center; margin-bottom: 8px; }
+    .info-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #0f3460; font-size: .9rem; }
+    .info-row:last-child { border-bottom: none; }
+    .info-row .key { color: #aaa; }
+
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: .8rem; color: #aaa; margin-bottom: 4px; }
+    input, select { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #0f3460; background: #0f3460; color: #eee; font-size: .95rem; }
+    input:focus, select:focus { outline: none; border-color: #e94560; }
+
+    .btn { display: inline-block; padding: 10px 20px; border-radius: 6px; border: none; font-size: .9rem; font-weight: 600; cursor: pointer; transition: opacity .2s; }
+    .btn:hover { opacity: 0.85; }
+    .btn-primary { background: #e94560; color: #fff; width: 100%; padding: 12px; }
+    .btn-sm { padding: 6px 14px; font-size: .8rem; }
+    .btn-confirm { background: #27ae60; color: #fff; }
+    .btn-dispute { background: #c0392b; color: #fff; }
+
+    .board-item { background: #0f3460; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .board-item .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .board-item .title { font-weight: 600; font-size: .95rem; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: .75rem; font-weight: 600; }
+    .badge-pending { background: #d4ac0d; color: #000; }
+    .badge-confirmed { background: #27ae60; color: #fff; }
+    .badge-disputed { background: #c0392b; color: #fff; }
+    .badge-entered { background: #2980b9; color: #fff; }
+
+    .standings-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    .standings-table th { text-align: left; padding: 8px 6px; color: #aaa; border-bottom: 1px solid #0f3460; font-size: .75rem; text-transform: uppercase; }
+    .standings-table td { padding: 8px 6px; border-bottom: 1px solid #0f3460; }
+    .standings-table tr.mine td { background: rgba(233, 69, 96, 0.15); }
+    .standings-table .rank { font-weight: 700; color: #e94560; }
+
+    .message-item { background: #0f3460; border-left: 3px solid #e94560; padding: 10px 14px; margin-bottom: 10px; border-radius: 0 8px 8px 0; font-size: .9rem; }
+    .message-time { font-size: .75rem; color: #aaa; margin-top: 4px; }
+
+    .alert { padding: 12px; border-radius: 8px; margin-bottom: 12px; font-size: .9rem; }
+    .alert-error { background: rgba(192, 57, 43, 0.3); border: 1px solid #c0392b; color: #e74c3c; }
+    .alert-success { background: rgba(39, 174, 96, 0.3); border: 1px solid #27ae60; color: #2ecc71; }
+    .alert-info { background: rgba(212,172,13,0.15); border: 1px solid #d4ac0d; color: #d4ac0d; }
+
+    .empty-state { text-align: center; color: #aaa; padding: 32px 16px; font-size: .9rem; }
+
+    #director-messages-badge { display: none; background: #e94560; color: #fff; border-radius: 50%; width: 18px; height: 18px; line-height: 18px; text-align: center; font-size: .7rem; margin-left: 4px; }
+
+    /* ── Board entry ─────────────────────────────────────── */
+    .board-entry { background: #16213e; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .ber-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .ber-num { font-weight: 700; font-size: 1rem; }
+    .vul-badge { display: inline-block; padding: 2px 9px; border-radius: 4px; font-size: .72rem; font-weight: 700; }
+
+    /* One control row that wraps naturally */
+    .ber-controls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+
+    /* Compact select for level and tricks */
+    .ber-select {
+      background: #0f3460; color: #eee; border: 1px solid #0f3460;
+      border-radius: 6px; padding: 5px 4px; font-size: .88rem;
+      height: 34px; cursor: pointer; width: auto;
+    }
+    .ber-select:focus { outline: none; border-color: #e94560; }
+
+    /* Suit buttons — coloured symbols */
+    .btn-suit {
+      width: 34px; height: 34px; border-radius: 6px;
+      border: 1px solid #0f3460; background: #0f3460;
+      font-size: 1.1rem; cursor: pointer; display: flex;
+      align-items: center; justify-content: center; transition: background .12s, border-color .12s;
+    }
+    .btn-suit:hover { border-color: #e94560; }
+    .btn-suit.active { background: #e94560; border-color: #e94560; color: #fff !important; }
+
+    /* Generic compact toggle buttons */
+    .btn-tog {
+      height: 34px; min-width: 28px; padding: 0 8px;
+      border-radius: 6px; border: 1px solid #0f3460;
+      background: #0f3460; color: #bbb; font-size: .82rem;
+      cursor: pointer; transition: background .12s, border-color .12s;
+    }
+    .btn-tog:hover { border-color: #e94560; color: #fff; }
+    .btn-tog.active { background: #e94560; border-color: #e94560; color: #fff; }
+
+    /* Submit / Passed-out buttons in the control row */
+    .btn-submit { height: 34px; padding: 0 14px; border-radius: 6px; border: none; background: #e94560; color: #fff; font-size: .85rem; font-weight: 700; cursor: pointer; }
+    .btn-pass   { height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid #444; background: #21262d; color: #aaa; font-size: .82rem; cursor: pointer; }
+    .btn-submit:disabled { opacity: .4; cursor: not-allowed; }
+
+    .ber-msg { margin-top: 8px; font-size: .85rem; }
+    .ber-result { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .9rem; }
+
+    /* divider between groups of controls */
+    .ber-sep { width: 1px; height: 22px; background: #5a7aa0; align-self: center; }
+
+    /* ── Seating chart ───────────────────────────────────── */
+    .chart-round-label { font-size: .8rem; color: #aaa; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 12px; }
+    .chart-table { background: #16213e; border-radius: 10px; padding: 14px; margin-bottom: 12px; border: 1px solid transparent; }
+    .chart-table.mine { border-color: #e94560; }
+    .chart-table-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .chart-table-num  { font-weight: 700; font-size: 1rem; }
+    .chart-boards     { font-size: .75rem; color: #aaa; }
+    .chart-mine-tag   { font-size: .72rem; color: #e94560; font-weight: 700; }
+    .chart-pair-row   { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid #0f3460; font-size: .88rem; }
+    .chart-pair-row:last-child { border-bottom: none; }
+    .chart-side       { font-size: .72rem; font-weight: 700; width: 26px; color: #aaa; flex-shrink: 0; }
+    .chart-seat       { font-size: .7rem; color: #666; }
+    .chart-name       { color: #eee; }
+    .chart-name.me    { color: #e94560; font-weight: 700; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-card">
+    <h1>♠ Bridge Player</h1>
+    <p>Enter your join token to access the tournament.</p>
+    <div id="login-error"></div>
+    <div class="form-group">
+      <label>Tournament ID</label>
+      <input type="text" id="login-tournament" placeholder="e.g. t_1" />
+    </div>
+    <div class="form-group">
+      <label>Join Token</label>
+      <input type="text" id="login-token" placeholder="Paste your token here" />
+    </div>
+    <button class="btn btn-primary" onclick="doLogin()">Join Tournament</button>
+  </div>
+</div>
+
+<!-- APP SCREEN -->
+<div id="app-screen">
+  <div class="top-bar">
+    <h2 id="tournament-name">Bridge Tournament</h2>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="player-name" id="player-name-display"></span>
+      <button onclick="doLogout()" style="background:none;border:1px solid #444;color:#888;border-radius:5px;padding:3px 8px;font-size:.72rem;cursor:pointer;" title="Log out">⏻</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active"  onclick="switchTab('where')">Where to go</div>
+    <div class="tab"         onclick="switchTab('chart')">Chart</div>
+    <div class="tab"         onclick="switchTab('my-scores')">My Scores</div>
+    <div class="tab"         onclick="switchTab('standings')">Standings</div>
+    <div class="tab"         onclick="switchTab('messages')">Messages <span id="director-messages-badge">0</span></div>
+  </div>
+
+  <!-- WHERE TO GO TAB -->
+  <div class="tab-content active" id="tab-where">
+    <div id="where-assignment"><div class="empty-state">Loading your assignment...</div></div>
+    <div id="where-boards"></div>
+  </div>
+
+  <!-- CHART TAB -->
+  <div class="tab-content" id="tab-chart">
+    <div id="chart-content"><div class="empty-state">Loading seating chart…</div></div>
+  </div>
+
+  <!-- MY SCORES TAB -->
+  <div class="tab-content" id="tab-my-scores">
+    <div id="my-scores-content"><div class="empty-state">Loading your scores...</div></div>
+  </div>
+
+  <!-- STANDINGS TAB -->
+  <div class="tab-content" id="tab-standings">
+    <div id="standings-content"><div class="empty-state">Loading standings...</div></div>
+  </div>
+
+  <!-- MESSAGES TAB -->
+  <div class="tab-content" id="tab-messages">
+    <div id="messages-content"><div class="empty-state">No messages from director.</div></div>
+  </div>
+</div>
+
+<script>
+const API = '/api/v1';
+let state = {
+  sessionToken: null, tournamentId: null, playerId: null,
+  entryId: null, playerName: null, messages: [],
+  currentRound: null, currentTable: null,
+  currentBoards: [], currentRoundStatus: null,
+  compassGroup: null, myScores: []
+};
+
+// Per-board button selections (suit, doubled, declarer)
+let boardSel = {};
+
+function saveState() { localStorage.setItem('bridge_player_state', JSON.stringify(state)); }
+function loadState() {
+  const s = localStorage.getItem('bridge_player_state');
+  if (s) try { Object.assign(state, JSON.parse(s)); } catch(e) {}
+}
+function authHeaders() {
+  return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.sessionToken };
+}
+async function apiFetch(path, options = {}) {
+  const res  = await fetch(API + path, { headers: authHeaders(), ...options });
+  const data = await res.json();
+  if (data.error && data.error.code === 'auth_invalid') doLogout();
+  return data;
+}
+
+function doLogout() {
+  Object.assign(state, {
+    sessionToken: null, tournamentId: null, playerId: null,
+    entryId: null, playerName: null, messages: [],
+    currentRound: null, currentTable: null,
+    currentBoards: [], currentRoundStatus: null,
+    compassGroup: null, myScores: []
+  });
+  saveState();
+  document.getElementById('app-screen').style.display  = 'none';
+  document.getElementById('login-screen').style.display = 'flex';
+}
+
+// ── Auth / login ──────────────────────────────────────────────────────────────
+
+async function doLogin() {
+  const tid   = document.getElementById('login-tournament').value.trim();
+  const token = document.getElementById('login-token').value.trim();
+  const errEl = document.getElementById('login-error');
+  errEl.innerHTML = '';
+  if (!tid || !token) {
+    errEl.innerHTML = '<div class="alert alert-error">Please enter both tournament ID and token.</div>';
+    return;
+  }
+  const res  = await fetch(`${API}/tournaments/${tid}/join`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token })
+  });
+  const data = await res.json();
+  if (data.error) { errEl.innerHTML = `<div class="alert alert-error">${data.error.message}</div>`; return; }
+
+  state.sessionToken  = data.data.sessionToken;
+  state.tournamentId  = data.data.tournament.tournamentId;
+  state.playerName    = data.data.player.fullName;
+  state.playerId      = data.data.player.playerId;
+  state.entryId       = data.data.entry ? data.data.entry.entryId : null;
+  saveState();
+  showApp(data.data.tournament.name);
+}
+
+function showApp(tournamentName) {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'flex';
+  document.getElementById('tournament-name').textContent = tournamentName || 'Bridge Tournament';
+  document.getElementById('player-name-display').textContent = state.playerName || '';
+  connectSSE();
+  startPolling();
+  loadWhere();
+  loadStandings();
+  loadMyScores();
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((el, i) => {
+    el.classList.toggle('active', ['where','chart','my-scores','standings','messages'][i] === tab);
+  });
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  if (tab === 'chart')     loadChart();
+  if (tab === 'standings') loadStandings();
+  if (tab === 'my-scores') loadMyScores();
+  if (tab === 'messages') {
+    renderMessages();
+    document.getElementById('director-messages-badge').style.display = 'none';
+  }
+}
+
+// ── Where to go ───────────────────────────────────────────────────────────────
+
+async function loadWhere() {
+  const tid = state.tournamentId;
+  if (!tid) return;
+  const data = await apiFetch(`/tournaments/${tid}/me`);
+  if (data.error) {
+    document.getElementById('where-assignment').innerHTML =
+      `<div class="alert alert-error">${data.error.message}</div>`;
+    return;
+  }
+
+  const d  = data.data;
+  // Always sync player name from server (fixes stale localStorage name)
+  if (d.player && d.player.fullName) {
+    state.playerName = d.player.fullName;
+    document.getElementById('player-name-display').textContent = d.player.fullName;
+    saveState();
+  }
+  const ca = d.currentAssignment;
+  state.currentRound       = ca ? ca.roundNumber    : null;
+  state.currentTable       = ca ? ca.tableNumber    : null;
+  state.currentBoards      = ca ? ca.boards         : [];
+  state.currentRoundStatus = ca ? ca.roundStatus    : null;
+  state.compassGroup       = ca ? ca.compassGroup   : null;
+
+  let html = '';
+  if (!ca) {
+    html = `<div class="card"><div class="empty-state">No active round at the moment.<br>Wait for the director to open the next round.</div></div>`;
+  } else {
+    const partner   = ca.partner   ? `<b>${ca.partner.fullName}</b> (${ca.partner.seat})` : '—';
+    const opponents = ca.opponents.map(o => `<b>${o.fullName}</b> (${o.seat})`).join(', ') || '—';
+    const isUpcoming = ca.roundStatus === 'scheduled';
+    const roundLabel = isUpcoming
+      ? `Round ${ca.roundNumber} <span style="background:#d4ac0d;color:#000;border-radius:4px;padding:2px 8px;font-size:.75rem;vertical-align:middle;">UPCOMING</span>`
+      : `Round ${ca.roundNumber}`;
+    const upcomingNote = isUpcoming
+      ? `<div class="alert alert-info" style="margin-bottom:0">Waiting for director to open this round.</div>`
+      : '';
+    html = `
+      <div class="card">
+        <div class="label">${roundLabel}</div>
+        <div class="big-number">Table ${ca.tableNumber}</div>
+        <div class="label">You are sitting <b>${ca.seat}</b> (${ca.compassGroup})</div>
+        ${upcomingNote}
+        <div style="margin:16px 0 0">
+          <div class="info-row"><span class="key">Partner</span><span>${partner}</span></div>
+          <div class="info-row"><span class="key">Opponents</span><span>${opponents}</span></div>
+        </div>
+      </div>`;
+  }
+
+  if (d.entry) {
+    html += `
+      <div class="card">
+        <h3>Your Entry</h3>
+        <div class="info-row"><span class="key">Name</span><span>${d.entry.displayName || d.player.fullName}</span></div>
+        <div class="info-row"><span class="key">Entry #</span><span>${d.entry.entryNumber}</span></div>
+        <div class="info-row"><span class="key">Type</span><span>${d.entry.entryType}</span></div>
+      </div>`;
+  }
+
+  document.getElementById('where-assignment').innerHTML = html;
+  renderWhereBoards();
+}
+
+// ── Board entry (inline in Where to go) ───────────────────────────────────────
+
+function getBoardVul(n) {
+  return ['None','NS','EW','Both','NS','EW','Both','None','EW','Both','None','NS','Both','None','NS','EW'][(n-1)%16];
+}
+
+const VUL_COLOR = { None:'#8b949e', NS:'#e94560', EW:'#58a6ff', Both:'#d4ac0d' };
+const VUL_LABEL = { None:'None vul', NS:'NS vul', EW:'EW vul', Both:'Both vul' };
+
+function levelOptions() {
+  return `<option value="">Lvl</option>` +
+    [1,2,3,4,5,6,7].map(n => `<option value="${n}">${n}</option>`).join('');
+}
+function tricksOptions() {
+  return `<option value="">Trk</option>` +
+    [0,1,2,3,4,5,6,7,8,9,10,11,12,13].map(n => `<option value="${n}">${n}</option>`).join('');
+}
+
+function selectBoardField(bn, field, val) {
+  if (!boardSel[bn]) boardSel[bn] = {};
+  boardSel[bn][field] = val;
+  // Update button active states for this field
+  document.querySelectorAll(`[data-bn="${bn}"][data-field="${field}"]`).forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.val === String(val));
+  });
+}
+
+function renderWhereBoards() {
+  const el = document.getElementById('where-boards');
+  if (!el) return;
+  const boards = state.currentBoards;
+  if (!boards || boards.length === 0) { el.innerHTML = ''; return; }
+
+  const roundOpen = state.currentRoundStatus === 'open';
+
+  el.innerHTML = '<div style="font-size:.8rem;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Your boards this round</div>' +
+    boards.map(bn => {
+      const vul   = getBoardVul(bn);
+      const color = VUL_COLOR[vul];
+      const existing = state.myScores.find(s => s.roundNumber === state.currentRound && s.boardNumber === bn);
+
+      // ── Existing result ───────────────────────────────
+      if (existing) {
+        const isPassedOut = existing.contractStrain === 'P';
+        const contractStr = isPassedOut
+          ? 'Passed out'
+          : `${existing.contractLevel}${suitHtml(existing.contractStrain)} by ${existing.declarerDirection}`;
+        const score = existing.calculatedRawScore !== null
+          ? (existing.calculatedRawScore >= 0 ? `NS +${existing.calculatedRawScore}` : `EW +${Math.abs(existing.calculatedRawScore)}`)
+          : (isPassedOut ? 'Both 0' : '—');
+        const badgeClass = {
+          confirmed:'badge-confirmed', pending_confirmation:'badge-pending',
+          disputed:'badge-disputed', entered:'badge-entered'
+        }[existing.status] || 'badge-entered';
+
+        // Show confirm/dispute if opponent entered this and it's pending
+        const declSide = existing.declarerDirection
+          ? (['N','S'].includes(existing.declarerDirection) ? 'NS' : 'EW')
+          : null;
+        const mysSideEntered = declSide === state.compassGroup;
+        const showConfirm = !isPassedOut && existing.status === 'pending_confirmation' && !mysSideEntered;
+        const showWaiting = !isPassedOut && existing.status === 'pending_confirmation' && mysSideEntered;
+
+        return `
+          <div class="board-entry" id="brow-${bn}">
+            <div class="ber-head">
+              <span class="ber-num">Board ${bn}</span>
+              <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
+            </div>
+            <div class="ber-result">
+              <span>${contractStr}</span>
+              <span style="color:#aaa">·</span>
+              <span>${score}</span>
+              <span class="badge ${badgeClass}">${existing.status.replace('_',' ')}</span>
+              ${showConfirm ? `
+                <button class="btn btn-sm btn-confirm" onclick="confirmBoardScore('${existing.boardResultId}')">Confirm</button>
+                <button class="btn btn-sm btn-dispute" onclick="disputeBoardScore('${existing.boardResultId}')">Dispute</button>` : ''}
+              ${showWaiting ? `<span style="font-size:.8rem;color:#aaa">Waiting for opponents to confirm</span>` : ''}
+            </div>
+            <div id="bmsg-${bn}" class="ber-msg"></div>
+          </div>`;
+      }
+
+      // ── Entry controls ────────────────────────────────
+      if (!roundOpen) {
+        return `
+          <div class="board-entry" id="brow-${bn}">
+            <div class="ber-head">
+              <span class="ber-num">Board ${bn}</span>
+              <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
+            </div>
+            <div style="font-size:.82rem;color:#666">Round not yet open.</div>
+          </div>`;
+      }
+
+      // Initialise default doubled to undoubled
+      if (!boardSel[bn]) boardSel[bn] = { doubled: 'undoubled' };
+      const s = boardSel[bn];
+
+      const suitBtns = [
+        {v:'S', l:'♠', c:'#a8c4e0'}, {v:'H', l:'♥', c:'#e94560'},
+        {v:'D', l:'♦', c:'#e94560'}, {v:'C', l:'♣', c:'#a8c4e0'},
+        {v:'N', l:'NT', c:'#aaa'}
+      ].map(({v,l,c}) =>
+        `<button class="btn-suit${s.suit===v?' active':''}" data-bn="${bn}" data-field="suit" data-val="${v}"
+          style="color:${s.suit===v?'#fff':c};font-size:${v==='N'?'.72rem':'1.1rem'}"
+          onclick="selectBoardField(${bn},'suit','${v}')">${l}</button>`
+      ).join('');
+
+      const dblBtns = [{v:'doubled',l:'X'},{v:'redoubled',l:'XX'}].map(d =>
+        `<button class="btn-tog${s.doubled===d.v?' active':''}" data-bn="${bn}" data-field="doubled" data-val="${d.v}"
+          onclick="selectBoardField(${bn},'doubled','${d.v}')">${d.l}</button>`
+      ).join('');
+
+      const declBtns = ['N','S','E','W'].map(d =>
+        `<button class="btn-tog${s.declarer===d?' active':''}" data-bn="${bn}" data-field="declarer" data-val="${d}"
+          onclick="selectBoardField(${bn},'declarer','${d}')">${d}</button>`
+      ).join('');
+
+      return `
+        <div class="board-entry" id="brow-${bn}">
+          <div class="ber-head">
+            <span class="ber-num">Board ${bn}</span>
+            <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
+          </div>
+          <div class="ber-controls">
+            <select id="lvl-${bn}" class="ber-select" style="width:58px">${levelOptions()}</select>
+            ${suitBtns}
+            <span class="ber-sep"></span>
+            ${dblBtns}
+            <span class="ber-sep"></span>
+            ${declBtns}
+            <span class="ber-sep"></span>
+            <select id="trk-${bn}" class="ber-select" style="width:64px">${tricksOptions()}</select>
+            <button class="btn-submit" onclick="submitBoardScore(${bn})">Submit</button>
+            <button class="btn-pass"   onclick="submitPassedOut(${bn})">Passed out</button>
+          </div>
+          <div id="bmsg-${bn}" class="ber-msg"></div>
+        </div>`;
+    }).join('');
+}
+
+function suitHtml(strain) {
+  if (!strain || strain === 'P') return '';
+  const map = { S:'♠', H:'♥', D:'♦', C:'♣', N:'NT' };
+  const col = ['H','D'].includes(strain) ? '#e94560' : '#eee';
+  return `<span style="color:${col}">${map[strain]||strain}</span>`;
+}
+
+function boardMsg(bn, html) {
+  const el = document.getElementById(`bmsg-${bn}`);
+  if (!el) return;
+  el.innerHTML = html;
+  if (html) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+async function submitBoardScore(bn) {
+  const s      = boardSel[bn] || {};
+  const levelEl  = document.getElementById(`lvl-${bn}`);
+  const tricksEl = document.getElementById(`trk-${bn}`);
+  if (!levelEl || !tricksEl) { alert('Board form not found — try refreshing.'); return; }
+
+  const level  = parseInt(levelEl.value);
+  const tricks = parseInt(tricksEl.value);
+
+  boardMsg(bn, '');
+
+  if (!level || !s.suit || !s.declarer || isNaN(tricks)) {
+    boardMsg(bn, '<div class="alert alert-error">Select level, suit, declarer and tricks first.</div>');
+    return;
+  }
+
+  const trickDelta = tricks - (level + 6);
+
+  try {
+    const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results`, {
+      method: 'POST',
+      body: JSON.stringify({
+        roundNumber: state.currentRound, tableNumber: state.currentTable,
+        boardNumber: bn, contractLevel: level, contractStrain: s.suit,
+        doubledState: s.doubled || 'undoubled', declarerDirection: s.declarer, trickDelta
+      })
+    });
+    if (res.error) { boardMsg(bn, `<div class="alert alert-error">${res.error.message}</div>`); return; }
+    delete boardSel[bn];
+    await loadMyScores();
+  } catch(err) {
+    boardMsg(bn, '<div class="alert alert-error">Network error — check the server is running.</div>');
+  }
+}
+
+async function submitPassedOut(bn) {
+  boardMsg(bn, '');
+  try {
+    const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results`, {
+      method: 'POST',
+      body: JSON.stringify({
+        roundNumber: state.currentRound, tableNumber: state.currentTable,
+        boardNumber: bn, passedOut: true
+      })
+    });
+    if (res.error) { boardMsg(bn, `<div class="alert alert-error">${res.error.message}</div>`); return; }
+    delete boardSel[bn];
+    await loadMyScores();
+  } catch(err) {
+    boardMsg(bn, '<div class="alert alert-error">Network error — check the server is running.</div>');
+  }
+}
+
+async function confirmBoardScore(brId) {
+  const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results/${brId}/confirm`,
+    { method: 'POST', body: JSON.stringify({ decision: 'confirm' }) });
+  if (!res.error) loadMyScores();
+}
+
+async function disputeBoardScore(brId) {
+  const reason = prompt('Reason for dispute (optional):');
+  const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results/${brId}/dispute`,
+    { method: 'POST', body: JSON.stringify({ decision: 'dispute', reason }) });
+  if (!res.error) loadMyScores();
+}
+
+// ── My Scores tab ─────────────────────────────────────────────────────────────
+
+async function loadMyScores() {
+  const tid = state.tournamentId;
+  if (!tid) return;
+  const data = await apiFetch(`/tournaments/${tid}/my-board-results`);
+  state.myScores = data.data || [];
+
+  const el = document.getElementById('my-scores-content');
+  if (state.myScores.length === 0) {
+    el.innerHTML = '<div class="empty-state">No scores yet.</div>';
+    renderWhereBoards();
+    return;
+  }
+
+  el.innerHTML = state.myScores.map(r => {
+    const isPassedOut = r.contractStrain === 'P';
+    const contract = isPassedOut
+      ? 'Passed out'
+      : `${r.contractLevel||'?'}${suitHtml(r.contractStrain)} by ${r.declarerDirection||'?'}${r.doubledState!=='undoubled'?' ('+r.doubledState+')':''}`;
+    const score = r.calculatedRawScore !== null
+      ? (r.calculatedRawScore >= 0 ? `NS +${r.calculatedRawScore}` : `EW +${Math.abs(r.calculatedRawScore)}`)
+      : (isPassedOut ? 'Both 0' : '—');
+    const badgeClass = {
+      confirmed:'badge-confirmed', pending_confirmation:'badge-pending',
+      disputed:'badge-disputed', entered:'badge-entered'
+    }[r.status] || 'badge-entered';
+    return `
+      <div class="board-item">
+        <div class="header">
+          <div class="title">Round ${r.roundNumber} · Board ${r.boardNumber}</div>
+          <span class="badge ${badgeClass}">${r.status.replace('_',' ')}</span>
+        </div>
+        <div class="info-row"><span class="key">Contract</span><span>${contract}</span></div>
+        <div class="info-row"><span class="key">Score</span><span>${score}</span></div>
+      </div>`;
+  }).join('');
+
+  renderWhereBoards();
+}
+
+// ── Standings ─────────────────────────────────────────────────────────────────
+
+async function loadStandings() {
+  const tid = state.tournamentId;
+  if (!tid) return;
+  const data = await apiFetch(`/tournaments/${tid}/standings`);
+  const el = document.getElementById('standings-content');
+  if (data.error) { el.innerHTML = `<div class="alert alert-error">${data.error.message}</div>`; return; }
+  const rows = data.data.rows || [];
+  if (rows.length === 0) { el.innerHTML = '<div class="empty-state">No standings available yet.</div>'; return; }
+  el.innerHTML = `
+    <table class="standings-table">
+      <thead><tr><th>#</th><th>Name</th><th>MPs</th><th>%</th><th>Boards</th></tr></thead>
+      <tbody>${rows.map(r => `
+        <tr class="${r.entryId===state.entryId?'mine':''}">
+          <td class="rank">${r.rank}</td><td>${r.displayName}</td>
+          <td>${r.matchpoints.toFixed(1)}</td><td>${r.percentage.toFixed(1)}%</td><td>${r.boardsCounted}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+// ── Messages ──────────────────────────────────────────────────────────────────
+
+function renderMessages() {
+  const el = document.getElementById('messages-content');
+  if (state.messages.length === 0) { el.innerHTML = '<div class="empty-state">No messages from director.</div>'; return; }
+  el.innerHTML = [...state.messages].reverse().map(m => `
+    <div class="message-item">${m.messageText}<div class="message-time">${new Date(m.time).toLocaleTimeString()}</div></div>
+  `).join('');
+}
+
+// ── Seating chart ─────────────────────────────────────────────────────────────
+
+async function loadChart() {
+  const tid = state.tournamentId;
+  if (!tid) return;
+  const data = await apiFetch(`/tournaments/${tid}/seating-chart`);
+  const el   = document.getElementById('chart-content');
+  if (!el) return;
+  if (data.error) { el.innerHTML = `<div class="alert alert-error">${data.error.message}</div>`; return; }
+
+  const { roundNumber, roundStatus, tables } = data.data;
+  if (!roundNumber || !tables || tables.length === 0) {
+    el.innerHTML = '<div class="empty-state">No movement generated yet.</div>';
+    return;
+  }
+  const statusColor = roundStatus === 'open' ? '#27ae60' : '#d4ac0d';
+  const statusLabel = roundStatus === 'open' ? 'Open' : 'Upcoming';
+
+  el.innerHTML = `
+    <div class="chart-round-label">
+      Round ${roundNumber}
+      <span style="background:${statusColor}22;color:${statusColor};border-radius:4px;padding:2px 8px;font-size:.72rem;font-weight:700;margin-left:6px;">${statusLabel}</span>
+    </div>
+    ${tables.map(t => {
+      const isMyTable = t.tableNumber === state.currentTable && roundNumber === state.currentRound;
+      const ns = t.seats.filter(s => s.seat === 'N' || s.seat === 'S');
+      const ew = t.seats.filter(s => s.seat === 'E' || s.seat === 'W');
+      const boardStr = t.boards.length
+        ? (t.boards.length === 1 ? `Board ${t.boards[0]}` : `Boards ${t.boards[0]}–${t.boards[t.boards.length-1]}`)
+        : '';
+
+      const seatLine = (seats) => seats.map(s => {
+        const isMe = s.playerId === state.playerId;
+        return `<span class="chart-seat">${s.seat}:</span> <span class="chart-name${isMe?' me':''}">${s.fullName}</span>`;
+      }).join(' <span style="color:#0f3460;padding:0 4px">|</span> ');
+
+      return `
+        <div class="chart-table${isMyTable?' mine':''}">
+          <div class="chart-table-head">
+            <span class="chart-table-num">Table ${t.tableNumber}</span>
+            ${isMyTable ? '<span class="chart-mine-tag">▶ YOUR TABLE</span>' : ''}
+            <span class="chart-boards">${boardStr}</span>
+          </div>
+          <div class="chart-pair-row"><span class="chart-side">NS</span><span>${seatLine(ns)}</span></div>
+          <div class="chart-pair-row"><span class="chart-side">EW</span><span>${seatLine(ew)}</span></div>
+        </div>`;
+    }).join('')}`;
+}
+
+// ── SSE ───────────────────────────────────────────────────────────────────────
+
+function connectSSE() {
+  const tid = state.tournamentId;
+  if (!tid) return;
+  const es = new EventSource(`${API}/tournaments/${tid}/events/stream`);
+  es.onmessage = e => { try { handleEvent(JSON.parse(e.data)); } catch(err) {} };
+  es.onerror   = () => setTimeout(connectSSE, 5000);
+}
+
+function handleEvent(event) {
+  if (!event.type) return;
+  if (event.type === 'director.message') {
+    state.messages.push({ messageText: event.payload.messageText, time: event.timestamp });
+    const badge = document.getElementById('director-messages-badge');
+    const cur   = document.querySelector('.tab.active');
+    if (cur && !cur.textContent.includes('Messages')) {
+      badge.style.display = 'inline-block';
+      badge.textContent   = state.messages.length;
+    }
+  }
+  if (event.type === 'round.opened' || event.type === 'movement.published') { loadWhere(); loadChart(); }
+  if (event.type === 'standings.updated') loadStandings();
+  if (event.type === 'board_result.confirmed' || event.type === 'board_result.entered' ||
+      event.type === 'board_result.confirmation_requested') loadMyScores();
+}
+
+function startPolling() {
+  setInterval(() => { loadWhere(); loadStandings(); loadMyScores(); }, 20000);
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+
+loadState();
+if (state.sessionToken && state.tournamentId) {
+  showApp();
+  apiFetch(`/tournaments/${state.tournamentId}`).then(d => {
+    if (d.data) document.getElementById('tournament-name').textContent = d.data.name;
+  });
+} else {
+  const p = new URLSearchParams(location.search);
+  if (p.get('tid'))   document.getElementById('login-tournament').value = p.get('tid');
+  if (p.get('token')) document.getElementById('login-token').value       = p.get('token');
+}
+</script>
+</body>
+</html>

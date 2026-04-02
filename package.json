@@ -1,0 +1,16 @@
+{
+  "name": "bridge-server",
+  "version": "1.0.0",
+  "description": "Duplicate Bridge Tournament Server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0",
+    "express": "^4.18.3",
+    "jsonwebtoken": "^9.0.2",
+    "ws": "^8.16.0"
+  }
+}
