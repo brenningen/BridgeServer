@@ -20,6 +20,8 @@ const boardResultsRouter = require('./src/routes/boardResults');
 const standingsRouter = require('./src/routes/standings');
 const directorRouter = require('./src/routes/director');
 const playerContextRouter = require('./src/routes/playerContext');
+const simPairsRouter      = require('./src/routes/simPairs');
+const robberRouter        = require('./src/routes/robber');
 
 const PORT = process.env.PORT || 3000;
 
@@ -30,8 +32,9 @@ function createApp() {
   app.use(responseMiddleware);
 
   // Serve static files for player and director UIs
-  app.use('/player', express.static(path.join(__dirname, 'public/player')));
+  app.use('/player',   express.static(path.join(__dirname, 'public/player')));
   app.use('/director', express.static(path.join(__dirname, 'public/director')));
+  app.use('/robber',   express.static(path.join(__dirname, 'public/robber')));
   app.use(express.static(path.join(__dirname, 'public')));
 
   // API routes
@@ -46,6 +49,8 @@ function createApp() {
   app.use(`${api}/tournaments`, standingsRouter);
   app.use(`${api}/tournaments`, directorRouter);
   app.use(`${api}/tournaments`, playerContextRouter);
+  app.use(`${api}/sim-pairs`,  simPairsRouter);
+  app.use(`${api}/robber`,     robberRouter);
 
   // SSE endpoint for player subscriptions
   app.get(`${api}/tournaments/:tournamentId/events/stream`, function handleSSE(req, res) {

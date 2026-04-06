@@ -4,9 +4,30 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Bridge Director</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90' fill='%23e00'>♥</text></svg>">
   <style>
+    @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap');
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, sans-serif; background: #0d1117; color: #e0e0e0; min-height: 100vh; }
+    body { font-family: system-ui, sans-serif; background: #0d0704; color: #e0e0e0; min-height: 100vh; }
+
+    /* ── Background scene ── */
+    #bg-scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+    #bg-scene .scene { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%) scale(var(--bg-scale,1)); transform-origin: center center; width: 1400px; height: 900px; background: radial-gradient(ellipse at 50% 30%,#2a1a08 0%,#1a0e04 40%,#0d0704 100%); overflow: hidden; }
+    #bg-scene .bg-glow { position: absolute; inset: 0; background: radial-gradient(ellipse 700px 400px at 50% 20%,rgba(200,140,40,0.14) 0%,transparent 70%), radial-gradient(ellipse 400px 300px at 15% 60%,rgba(180,100,20,0.08) 0%,transparent 60%), radial-gradient(ellipse 350px 250px at 85% 55%,rgba(160,90,15,0.06) 0%,transparent 60%); }
+    #bg-scene .bokeh { position: absolute; border-radius: 50%; filter: blur(40px); opacity: 0.16; }
+    #bg-scene .b1 { width:180px;height:180px;background:#d4a030;top:-60px;left:180px; }
+    #bg-scene .b2 { width:120px;height:120px;background:#c8801a;top:30px;right:250px;opacity:0.10; }
+    #bg-scene .b3 { width:90px;height:90px;background:#e8b840;top:80px;left:600px;opacity:0.08; }
+    #bg-scene .table-wrap { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 1200px; }
+    #bg-scene .table-top { position: absolute; bottom: 160px; left: 50%; transform: translateX(-50%); width: 1100px; height: 280px; }
+    #bg-scene .table-top::before { content:''; position:absolute; inset:0; border-radius:50%; background:radial-gradient(ellipse 60% 50% at 50% 35%,#2d6b3a 0%,#1e5228 45%,#163d1e 75%,#0f2c15 100%); box-shadow:0 30px 80px rgba(0,0,0,0.8),0 8px 30px rgba(0,0,0,0.6),inset 0 2px 8px rgba(255,255,255,0.05),inset 0 -4px 20px rgba(0,0,0,0.5); }
+    #bg-scene .table-rim { position:absolute;bottom:148px;left:50%;transform:translateX(-50%);width:1110px;height:50px;border-radius:0 0 55% 55%;background:linear-gradient(to bottom,#3a2206,#2a1804,#1a0e03);box-shadow:0 15px 40px rgba(0,0,0,0.7); }
+    #bg-scene .table-rim::before { content:'';position:absolute;top:0;left:2%;width:96%;height:6px;border-radius:0 0 50% 50%;background:linear-gradient(to right,#7a4a18,#c08030,#d4a040,#c08030,#7a4a18);box-shadow:0 0 10px rgba(200,140,40,0.35); }
+    #bg-scene .table-leg { position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:180px;height:175px;background:linear-gradient(to bottom,#2a1804 0%,#1a0e03 60%,transparent 100%);clip-path:polygon(20% 0%,80% 0%,95% 100%,5% 100%);filter:blur(2px); }
+    #bg-scene .vignette { position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 90% 90% at 50% 50%,transparent 30%,rgba(0,0,0,0.75) 100%),linear-gradient(to bottom,rgba(0,0,0,0.5) 0%,transparent 25%,transparent 60%,rgba(0,0,0,0.7) 100%); }
+
+    /* Everything on top of the background */
+    #login-screen, #app-screen { position: relative; z-index: 1; }
 
     #login-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
     .login-card { background: #161b22; border-radius: 12px; padding: 40px; max-width: 420px; width: 90%; border: 1px solid #30363d; }
@@ -14,12 +35,12 @@
     .login-card p { color: #8b949e; margin-bottom: 24px; font-size: .9rem; }
 
     #app-screen { display: none; flex-direction: column; min-height: 100vh; }
-    .top-bar { background: #161b22; border-bottom: 1px solid #30363d; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
+    .top-bar { background: rgba(13,7,4,0.82); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(212,160,48,0.18); padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
     .top-bar h2 { color: #58a6ff; font-size: 1rem; }
     .tournament-select { background: #0d1117; color: #e0e0e0; border: 1px solid #30363d; border-radius: 6px; padding: 6px 10px; font-size: .85rem; }
 
     .sidebar { display: flex; flex-direction: row; }
-    .nav { background: #161b22; border-bottom: 1px solid #30363d; display: flex; overflow-x: auto; }
+    .nav { background: rgba(13,7,4,0.72); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(212,160,48,0.12); display: flex; overflow-x: auto; }
     .nav-item { padding: 12px 16px; cursor: pointer; font-size: .85rem; color: #8b949e; white-space: nowrap; border-bottom: 2px solid transparent; transition: all .2s; }
     .nav-item.active { color: #58a6ff; border-bottom-color: #58a6ff; }
     .nav-item:hover { color: #e0e0e0; }
@@ -89,9 +110,62 @@
     /* Inactive player row */
     tr.player-inactive td { color: #555 !important; font-style: italic; }
     tr.player-inactive td:first-child { color: #444 !important; }
+
+    /* Hand diagram */
+    .hand-diagram { display: grid; grid-template-rows: auto auto auto; justify-items: center; gap: 4px; font-family: monospace; font-size: .85rem; max-width: 480px; margin: 0 auto; }
+    .hd-middle { display: grid; grid-template-columns: 1fr 48px 1fr; gap: 4px; width: 100%; }
+    .hd-center { display: flex; align-items: center; justify-content: center; color: #555; font-size: .75rem; font-family: system-ui; }
+    .hd-north, .hd-south, .hd-west, .hd-east { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 10px 14px; min-width: 140px; }
+    .hd-west, .hd-east { width: 100%; }
+    .hd-label { font-size: .7rem; font-weight: 700; color: #8b949e; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
+    .suit { white-space: nowrap; line-height: 1.6; }
+    .suit-s::before { content: '♠ '; color: #d0d0d0; }
+    .suit-h::before { content: '♥ '; color: #e03030; }
+    .suit-d::before { content: '♦ '; color: #e03030; }
+    .suit-c::before { content: '♣ '; color: #d0d0d0; }
+    .hcp-badge { display: inline-block; background: #21262d; border: 1px solid #30363d; border-radius: 4px; padding: 1px 6px; font-size: .72rem; color: #8b949e; margin-top: 4px; }
+
+    /* Board grid */
+    .board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 10px; }
+    .board-tile { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 12px 8px; text-align: center; cursor: pointer; transition: border-color .15s; }
+    .board-tile:hover { border-color: #58a6ff; }
+    .board-tile .bt-num { font-size: 1.3rem; font-weight: 700; color: #58a6ff; }
+    .board-tile .bt-vul { font-size: .7rem; color: #8b949e; margin-top: 2px; }
+    .board-tile .bt-dlr { font-size: .7rem; color: #8b949e; }
+
+    /* Freq table */
+    .freq-table th, .freq-table td { text-align: right; padding: 5px 10px; }
+    .freq-table td:first-child, .freq-table th:first-child { text-align: left; }
+    .mp-bar-wrap { background: #21262d; border-radius: 3px; height: 8px; width: 80px; display: inline-block; vertical-align: middle; }
+    .mp-bar { height: 100%; border-radius: 3px; background: #1f6feb; }
+
+    /* Movement suggestions */
+    .sugg-wrap { margin-top: 10px; }
+    .sugg-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; border: 1px solid #21262d; margin-bottom: 6px; cursor: pointer; transition: border-color .15s, background .15s; flex-wrap: wrap; }
+    .sugg-row:hover { border-color: #58a6ff; background: rgba(88,166,255,.06); }
+    .sugg-row.selected { border-color: #238636; background: rgba(35,134,54,.1); }
+    .sugg-bpr { font-size: 1.05rem; font-weight: 700; color: #58a6ff; min-width: 18px; text-align: center; }
+    .sugg-detail { flex: 1; font-size: .85rem; color: #ccc; }
+    .sugg-badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: .72rem; font-weight: 600; }
+    .sugg-full  { background: rgba(35,134,54,.3); color: #3fb950; }
+    .sugg-all   { background: rgba(31,111,235,.25); color: #58a6ff; }
+    .sugg-note  { font-size: .75rem; color: #8b949e; margin-top: 2px; }
   </style>
 </head>
 <body>
+
+<div id="bg-scene">
+  <div class="scene" id="bg-scene-inner">
+    <div class="bg-glow"></div>
+    <div class="bokeh b1"></div><div class="bokeh b2"></div><div class="bokeh b3"></div>
+    <div class="table-wrap">
+      <div class="table-top"></div>
+      <div class="table-rim"></div>
+      <div class="table-leg"></div>
+    </div>
+    <div class="vignette"></div>
+  </div>
+</div>
 
 <!-- LOGIN -->
 <div id="login-screen">
@@ -124,6 +198,7 @@
     <div class="nav-item" onclick="showPanel('scores')">Scores</div>
     <div class="nav-item" onclick="showPanel('standings')">Standings</div>
     <div class="nav-item" onclick="showPanel('chart');loadDirectorChart()">Chart</div>
+    <div class="nav-item" onclick="showPanel('simpairs');loadSimPairs()">Sim Pairs</div>
   </div>
 
   <div class="main">
@@ -144,24 +219,62 @@
           </div>
           <div class="form-group">
             <label>Type *</label>
-            <select id="t-type">
-              <option value="individual">Individual</option>
+            <select id="t-type" onchange="onTournamentTypeChange()">
               <option value="pairs">Pairs</option>
+              <option value="individual">Individual</option>
             </select>
           </div>
+          <div class="form-group">
+            <label>Format *</label>
+            <select id="t-format" onchange="onTournamentFormatChange()">
+              <option value="duplicate">Duplicate</option>
+              <option value="simpairs">SimPairs</option>
+            </select>
+          </div>
+          <div class="form-group" id="t-simpairs-group" style="display:none">
+            <label>SimPairs Tournament *</label>
+            <select id="t-simpairs-id" onchange="onSimPairsSelected()"><option value="">— select —</option></select>
+          </div>
+        </div>
+
+        <!-- SimPairs movement planner (shown when format=simpairs) -->
+        <div id="t-sp-planner" style="display:none">
+          <div class="two-col">
+            <div class="form-group">
+              <label>Number of players *</label>
+              <input type="number" id="t-sp-players" min="4" step="2" placeholder="e.g. 16" oninput="updateSpSuggestions('create')" />
+            </div>
+            <div class="form-group">
+              <label>Max hands to play</label>
+              <input type="number" id="t-sp-maxhands" min="1" placeholder="leave blank to use all" oninput="updateSpSuggestions('create')" />
+            </div>
+          </div>
+          <div id="t-sp-sugg-wrap" style="display:none">
+            <div style="font-size:.78rem;color:#8b949e;margin-bottom:6px">Select a movement configuration:</div>
+            <div class="sugg-wrap" id="t-sp-sugg-rows"></div>
+          </div>
+          <div id="t-sp-sugg-none" style="display:none;font-size:.82rem;color:#8b949e;padding:6px 0">
+            Enter number of players to see suggestions.
+          </div>
+        </div>
+
+        <!-- Rounds/BPR for non-SimPairs formats -->
+        <div id="t-manual-group">
+        <div class="two-col">
           <div class="form-group">
             <label>Number of Rounds *</label>
             <input type="number" id="t-rounds" value="7" min="1" />
           </div>
           <div class="form-group">
-            <label>Boards per Round</label>
+            <label>Hands per Round</label>
             <input type="number" id="t-bpr" value="3" min="1" />
           </div>
           <div class="form-group">
-            <label>Total Boards</label>
+            <label>Total Hands</label>
             <input type="number" id="t-total" placeholder="e.g. 21" />
           </div>
         </div>
+        </div><!-- /t-manual-group -->
         <div class="form-group">
           <label>
             <input type="checkbox" id="t-confirm" checked /> Require score confirmation
@@ -204,6 +317,7 @@
 
       <div class="card">
         <h3>Players</h3>
+        <div id="player-add-msg"></div>
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
           <input id="player-search" placeholder="Search players..." oninput="searchPlayers()" style="flex:1;min-width:160px" />
           <label style="display:flex;align-items:center;gap:6px;font-size:.85rem;color:#8b949e;cursor:pointer;white-space:nowrap">
@@ -251,21 +365,66 @@
           <div id="entries-list"><div class="empty">No entries yet.</div></div>
         </div>
 
+        <div class="card" id="match-pairs-card" style="display:none">
+          <h3>Form Pairs</h3>
+          <div id="match-pairs-msg"></div>
+          <div id="match-pairs-grid"><div class="empty">No unmatched players.</div></div>
+        </div>
+
         <div class="card">
           <h3>Generate Movement</h3>
           <div id="movement-msg"></div>
           <div class="form-group">
             <label>Movement Type</label>
-            <select id="movement-type">
+            <select id="movement-type" onchange="onMovementTypeChange()">
               <option value="mitchell">Mitchell (Pairs)</option>
+              <option value="swiss">Swiss / Monrad (Pairs)</option>
               <option value="individual">Individual</option>
+              <option value="manual">Manual</option>
             </select>
+          </div>
+          <div id="manual-mvmt-controls" style="display:none">
+            <div class="two-col">
+              <div class="form-group">
+                <label>Number of Rounds</label>
+                <input type="number" id="manual-rounds" value="1" min="1" />
+              </div>
+              <div class="form-group">
+                <label>Number of Tables</label>
+                <input type="number" id="manual-tables" value="4" min="1" />
+              </div>
+              <div class="form-group">
+                <label>Hands per Round</label>
+                <input type="number" id="manual-bpr" value="3" min="1" />
+              </div>
+            </div>
+          </div>
+          <!-- SimPairs movement planner (shown when active tournament is SimPairs) -->
+          <div id="sp-mvmt-planner" style="display:none">
+            <div style="font-size:.82rem;color:#8b949e;margin-bottom:8px" id="sp-mvmt-info"></div>
+            <div class="form-group">
+              <label>Max hands to play <span style="color:#8b949e;font-weight:400">(optional)</span></label>
+              <input type="number" id="sp-mvmt-maxhands" min="1" placeholder="leave blank to use all" oninput="updateSpSuggestions('mvmt')" />
+            </div>
+            <div style="font-size:.78rem;color:#8b949e;margin-bottom:6px">Select a movement configuration:</div>
+            <div class="sugg-wrap" id="sp-mvmt-sugg-rows"></div>
           </div>
           <p style="font-size:.85rem;color:#8b949e;margin-bottom:8px">Uses all checked-in entries automatically.</p>
           <div class="round-controls">
             <button class="btn btn-primary" onclick="generateMovement()">Generate Movement</button>
             <button class="btn btn-secondary" onclick="publishMovement()">Publish to Players</button>
           </div>
+        </div>
+
+        <div class="card" id="manual-assign-card" style="display:none">
+          <h3>Manual Seat Assignment</h3>
+          <div id="manual-assign-msg"></div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+            <p style="font-size:.85rem;color:#8b949e;margin:0">Assign pairs/players to each table for each round.</p>
+            <button class="btn btn-secondary btn-sm" onclick="loadManualAssignment()">Refresh</button>
+            <button class="btn btn-primary btn-sm" onclick="saveAllManualSeats()">Save All</button>
+          </div>
+          <div id="manual-assign-grid"><div class="empty">Generate movement first.</div></div>
         </div>
 
         <div class="card">
@@ -389,6 +548,128 @@
       </div>
     </div>
 
+    <!-- SIM PAIRS PANEL -->
+    <div class="panel" id="panel-simpairs">
+
+      <!-- Import: URL -->
+      <div class="card">
+        <h3>Import from URL</h3>
+        <div id="sp-url-msg"></div>
+        <div class="two-col">
+          <div class="form-group">
+            <label>Name <span style="color:#8b949e;font-weight:400">(derived from page if left blank)</span></label>
+            <input id="sp-url-name" placeholder="Spring Sims 2025" />
+          </div>
+          <div class="form-group">
+            <label>Site <span style="color:#8b949e;font-weight:400">(auto-detected from URL)</span></label>
+            <input id="sp-url-sitename" placeholder="e.g. ecatsbridge.com" />
+          </div>
+          <div class="form-group">
+            <label>Tournament ID <span style="color:#8b949e;font-weight:400">(auto-detected from URL)</span></label>
+            <input id="sp-url-extid" placeholder="e.g. 12345" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Results page URL (ecatsbridge) — or provide individual file URLs below</label>
+          <input id="sp-url-page" placeholder="https://www.ecatsbridge.com/sims/results.asp?event=..." />
+        </div>
+        <details style="margin-bottom:12px">
+          <summary style="cursor:pointer;font-size:.85rem;color:#8b949e;margin-bottom:8px">Individual file URLs (optional if using results page)</summary>
+          <div class="two-col" style="margin-top:10px">
+            <div class="form-group">
+              <label>Overall Frequencies CSV URL</label>
+              <input id="sp-url-csv" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label>PBN File URL</label>
+              <input id="sp-url-pbn" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label>Commentary PDF URL</label>
+              <input id="sp-url-commentary" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label>Session ID</label>
+              <input id="sp-url-sessionid" placeholder="optional" />
+            </div>
+            <div class="form-group">
+              <label>Date</label>
+              <input id="sp-url-date" type="date" />
+            </div>
+          </div>
+        </details>
+        <button class="btn btn-primary" onclick="importSimPairsUrl()">Import from URL</button>
+      </div>
+
+      <!-- Import: File upload -->
+      <div class="card">
+        <h3>Import from Files</h3>
+        <div id="sp-file-msg"></div>
+        <div class="two-col">
+          <div class="form-group">
+            <label>Name *</label>
+            <input id="sp-file-name" placeholder="Spring Sims 2025" />
+          </div>
+          <div class="form-group">
+            <label>Site</label>
+            <input id="sp-file-sitename" placeholder="e.g. ecatsbridge.com" />
+          </div>
+          <div class="form-group">
+            <label>Tournament ID</label>
+            <input id="sp-file-extid" placeholder="e.g. 12345" />
+          </div>
+          <div class="form-group">
+            <label>Session ID</label>
+            <input id="sp-file-sessionid" placeholder="optional" />
+          </div>
+          <div class="form-group">
+            <label>Date</label>
+            <input id="sp-file-date" type="date" />
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="form-group">
+            <label>Overall Frequencies CSV</label>
+            <input type="file" id="sp-file-csv" accept=".csv,text/csv,text/plain" />
+          </div>
+          <div class="form-group">
+            <label>PBN File</label>
+            <input type="file" id="sp-file-pbn" accept=".pbn,.txt,text/plain" />
+          </div>
+          <div class="form-group">
+            <label>Commentary PDF</label>
+            <input type="file" id="sp-file-commentary" accept=".pdf,application/pdf" />
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="importSimPairsFile()">Import Files</button>
+      </div>
+
+      <!-- Imported tournaments list -->
+      <div id="sp-list-card" class="card">
+        <h3>Imported Sim Tournaments</h3>
+        <div id="sp-list"><div class="empty">Loading...</div></div>
+      </div>
+
+      <!-- Tournament detail: board grid -->
+      <div id="sp-detail-card" class="card" style="display:none">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm" onclick="spBackToList()">← Back</button>
+          <h3 id="sp-detail-title" style="margin:0;flex:1"></h3>
+        </div>
+        <div id="sp-detail-boards"></div>
+      </div>
+
+      <!-- Board detail -->
+      <div id="sp-board-card" class="card" style="display:none">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm" onclick="spBackToTournament()">← Hands</button>
+          <h3 id="sp-board-title" style="margin:0;flex:1"></h3>
+        </div>
+        <div id="sp-board-content"></div>
+      </div>
+
+    </div>
+
   </div>
 </div>
 
@@ -396,6 +677,10 @@
 const API = '/api/v1';
 let dirToken = null;
 let currentTournamentId = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 
 function dirHeaders() {
   return { 'Content-Type': 'application/json', 'X-Director-Token': dirToken };
@@ -435,6 +720,14 @@ function showApp() {
   loadPlayers();
 }
 
+async function deleteTournament(tid, name) {
+  if (!confirm(`Delete "${name}" and ALL its data? This cannot be undone.`)) return;
+  const res = await dirFetch(`/tournaments/${tid}`, { method: 'DELETE' });
+  if (res.error) { alert(res.error.message); return; }
+  if (currentTournamentId === tid) currentTournamentId = null;
+  loadTournaments();
+}
+
 async function loadTournaments() {
   const data = await dirFetch('/tournaments');
   const list = document.getElementById('tournaments-list');
@@ -461,10 +754,13 @@ async function loadTournaments() {
     <tbody>${data.data.map(t => `<tr>
       <td style="font-family:monospace;color:#8b949e">${t.tournamentId}</td>
       <td>${t.name}</td>
-      <td>${t.tournamentType}</td>
+      <td>${t.tournamentType}${t.scoringFormat !== 'duplicate' ? ' / ' + t.scoringFormat : ''}${t.isSwiss ? ' / Swiss' : ''}</td>
       <td><span class="badge ${statusBadge(t.status)}">${t.status}</span></td>
       <td>${t.numberOfRounds}</td>
-      <td><button class="btn btn-secondary btn-sm" onclick="selectTournament('${t.tournamentId}')">Select</button></td>
+      <td style="display:flex;gap:4px">
+        <button class="btn btn-secondary btn-sm" onclick="selectTournament('${t.tournamentId}')">Select</button>
+        <button class="btn btn-sm" style="background:#7f1d1d;color:#fca5a5" onclick="deleteTournament('${t.tournamentId}','${esc(t.name)}')">Delete</button>
+      </td>
     </tr>`).join('')}</tbody>
   </table>`;
 }
@@ -475,6 +771,7 @@ function statusBadge(status) {
 
 function selectTournament(tid) {
   currentTournamentId = tid;
+  spMvmtSelectedBpr = null; spMvmtSelectedRounds = null; spMvmtSelectedTotal = null;
   document.getElementById('tournament-select').value = tid;
   document.getElementById('setup-no-tournament').style.display = 'none';
   document.getElementById('setup-content').style.display = 'block';
@@ -487,28 +784,233 @@ function selectTournament(tid) {
   document.getElementById('chart-no-tournament').style.display = 'none';
   document.getElementById('chart-content-dir').style.display = 'block';
   loadEntries();
+  loadMatchPairs();
   loadDashboard();
+  updateSpMvmtHelper();
 }
 
 async function createTournament() {
   const name = document.getElementById('t-name').value.trim();
   if (!name) { showAlert('create-tournament-msg', 'Name is required.', 'error'); return; }
 
+  const tournamentType = document.getElementById('t-type').value;
+  const scoringFormat  = document.getElementById('t-format').value;
+  let numberOfRounds, boardsPerRound, totalBoards;
+
+  if (scoringFormat === 'simpairs') {
+    const spId = document.getElementById('t-simpairs-id').value;
+    if (!spId) { showAlert('create-tournament-msg', 'Select a SimPairs tournament.', 'error'); return; }
+    if (!spCreateSelectedBpr) { showAlert('create-tournament-msg', 'Select a movement configuration from the suggestions.', 'error'); return; }
+    numberOfRounds = spCreateSelectedRounds;
+    boardsPerRound = spCreateSelectedBpr;
+    totalBoards    = spCreateSelectedTotal;
+    var movementTypeOverride = tournamentType === 'individual' ? 'individual' : 'mitchell';
+    var simPairsTournamentId = spId;
+  } else {
+    numberOfRounds = parseInt(document.getElementById('t-rounds').value);
+    boardsPerRound = parseInt(document.getElementById('t-bpr').value);
+    totalBoards    = parseInt(document.getElementById('t-total').value) || undefined;
+  }
+
   const body = {
     name,
     venue: document.getElementById('t-venue').value || undefined,
-    tournamentType: document.getElementById('t-type').value,
-    numberOfRounds: parseInt(document.getElementById('t-rounds').value),
-    boardsPerRound: parseInt(document.getElementById('t-bpr').value),
-    totalBoards: parseInt(document.getElementById('t-total').value) || undefined,
+    tournamentType,
+    scoringFormat,
+    numberOfRounds,
+    boardsPerRound,
+    totalBoards,
     confirmationRequired: document.getElementById('t-confirm').checked
   };
+  if (simPairsTournamentId) body.simPairsTournamentId = simPairsTournamentId;
+  if (movementTypeOverride) body.movementType = movementTypeOverride;
 
   const res = await dirFetch('/tournaments', { method: 'POST', body: JSON.stringify(body) });
   if (res.error) { showAlert('create-tournament-msg', res.error.message, 'error'); return; }
 
   showAlert('create-tournament-msg', `Tournament created: ${res.data.tournamentId}`, 'success');
+  spCreateSelectedBpr = null; spCreateSelectedRounds = null; spCreateSelectedTotal = null;
   loadTournaments();
+}
+
+function onTournamentTypeChange() {
+  // Type (pairs/individual) doesn't change the form structure; format does
+  onTournamentFormatChange();
+}
+
+function onTournamentFormatChange() {
+  const isSp = document.getElementById('t-format').value === 'simpairs';
+  document.getElementById('t-simpairs-group').style.display = isSp ? '' : 'none';
+  document.getElementById('t-sp-planner').style.display = isSp ? '' : 'none';
+  document.getElementById('t-manual-group').style.display = isSp ? 'none' : '';
+  if (isSp) populateSimPairsSelect();
+}
+
+async function populateSimPairsSelect() {
+  const sel = document.getElementById('t-simpairs-id');
+  if (sel.dataset.loaded) return;
+  const data = await dirFetch('/sim-pairs');
+  const spItems = data.data || [];
+  sel.innerHTML = '<option value="">— select —</option>' +
+    spItems.map(t => `<option value="${esc(t.id)}" data-total="${t.totalBoards || 0}">${esc(t.name || t.id)} ${t.date ? '(' + esc(t.date) + ')' : ''}</option>`).join('');
+  sel.dataset.loaded = '1';
+}
+
+function onSimPairsSelected() {
+  // Prefill MaxHands from the selected SimPairs tournament's total
+  const spSel = document.getElementById('t-simpairs-id');
+  const opt   = spSel.options[spSel.selectedIndex];
+  const total = parseInt(opt?.dataset?.total) || 0;
+  if (total > 0) document.getElementById('t-sp-maxhands').value = total;
+
+  // Reset suggestions
+  document.getElementById('t-sp-sugg-none').style.display = '';
+  document.getElementById('t-sp-sugg-wrap').style.display = 'none';
+  spCreateSelectedBpr = null; spCreateSelectedRounds = null;
+  // Re-calculate if player count is already filled
+  const players = parseInt(document.getElementById('t-sp-players').value);
+  if (players >= 4) updateSpSuggestions('create');
+}
+
+// ── SimPairs suggestion helpers ──────────────────────────────────────────────
+
+// Compute suggestion rows for a given player count and available hands.
+// format = 'pairs' | 'individual'
+function calcSpSuggestions(numPlayers, totalSimHands, maxHands, format) {
+  const isPairs  = format !== 'individual';
+  const T        = (maxHands && maxHands > 0 && maxHands < totalSimHands) ? maxHands : totalSimHands;
+  // Pairs: 2 players/table → numTables = floor(N/2).  Individual: 4 players/table → floor(N/4)
+  const numTables = isPairs ? Math.floor(numPlayers / 2) : Math.floor(numPlayers / 4);
+  if (numTables < 1 || T < 2) return [];
+  const suggs = [];
+  for (const bpr of [2, 3, 4, 5]) {
+    const maxRounds = Math.floor(T / bpr);
+    if (maxRounds < 1) continue;
+    const rounds      = Math.min(numTables, maxRounds);
+    const totalHands  = rounds * bpr;
+    // "Full movement" means every pair/player meets every other — only meaningful for pairs
+    const fullMovement = isPairs && rounds >= numTables;
+    const usesAll      = totalHands === totalSimHands || totalHands === T;
+    suggs.push({ bpr, rounds, totalHands, fullMovement, usesAll, numTables, T, totalSimHands, isPairs, numPlayers });
+  }
+  return suggs;
+}
+
+// Render suggestion rows into a container element. context = 'create' | 'mvmt'
+function renderSpSuggestions(containerEl, suggs, selectedBpr, context) {
+  if (!suggs.length) { containerEl.innerHTML = '<div style="color:#8b949e;font-size:.82rem">No valid configurations for these parameters.</div>'; return; }
+  containerEl.innerHTML = suggs.map(s => {
+    const isSelected = s.bpr === selectedBpr;
+    const fullBadge  = s.fullMovement ? '<span class="sugg-badge sugg-full">Full movement ✓</span>' : '';
+    const allBadge   = s.usesAll && !s.fullMovement ? '<span class="sugg-badge sugg-all">Uses all hands</span>' : '';
+    const coverNote  = s.isPairs
+      ? `${s.rounds}/${s.numTables} pairs met`
+      : `${s.numPlayers} players · ${s.numTables} tables`;
+    const handsNote  = `${s.totalHands} of ${s.totalSimHands} hands played`;
+    return `<div class="sugg-row${isSelected ? ' selected' : ''}" onclick="selectSpSuggestion('${context}',${s.bpr},${s.rounds},${s.totalHands})">
+      <span class="sugg-bpr">${s.bpr}</span>
+      <span class="sugg-detail">
+        <strong>${s.bpr} hands/round × ${s.rounds} rounds = ${s.totalHands} total hands</strong>
+        ${fullBadge}${allBadge}
+        <div class="sugg-note">${coverNote} &nbsp;·&nbsp; ${handsNote}</div>
+      </span>
+    </div>`;
+  }).join('');
+}
+
+// ── Create-tournament suggestion flow ────────────────────────────────────────
+let spCreateSelectedBpr = null, spCreateSelectedRounds = null, spCreateSelectedTotal = null;
+
+function updateSpSuggestions(context) {
+  if (context === 'create') {
+    const spSel = document.getElementById('t-simpairs-id');
+    const opt = spSel.options[spSel.selectedIndex];
+    const totalSimHands = parseInt(opt?.dataset?.total) || 0;
+    const numPlayers = parseInt(document.getElementById('t-sp-players').value) || 0;
+    const maxHands   = parseInt(document.getElementById('t-sp-maxhands').value) || 0;
+    document.getElementById('t-sp-sugg-none').style.display = numPlayers < 4 ? '' : 'none';
+    document.getElementById('t-sp-sugg-wrap').style.display = numPlayers >= 4 ? '' : 'none';
+    if (numPlayers < 4 || totalSimHands < 1) return;
+    const format = document.getElementById('t-type').value; // 'pairs' or 'individual'
+    const suggs  = calcSpSuggestions(numPlayers, totalSimHands, maxHands, format);
+    renderSpSuggestions(document.getElementById('t-sp-sugg-rows'), suggs, spCreateSelectedBpr, 'create');
+  } else if (context === 'mvmt') {
+    const maxHands = parseInt(document.getElementById('sp-mvmt-maxhands').value) || 0;
+    renderSpMvmtSuggestions(maxHands);
+  }
+}
+
+function selectSpSuggestion(context, bpr, rounds, total) {
+  if (context === 'create') {
+    spCreateSelectedBpr = bpr; spCreateSelectedRounds = rounds; spCreateSelectedTotal = total;
+    // Re-render to show selection
+    updateSpSuggestions('create');
+  } else if (context === 'mvmt') {
+    spMvmtSelectedBpr = bpr; spMvmtSelectedRounds = rounds; spMvmtSelectedTotal = total;
+    updateSpSuggestions('mvmt');
+  }
+}
+
+// ── Setup panel movement suggestion flow ─────────────────────────────────────
+let spMvmtSelectedBpr = null, spMvmtSelectedRounds = null, spMvmtSelectedTotal = null;
+let spMvmtTotalSimHands = 0, spMvmtNumPlayers = 0, spMvmtFormat = 'pairs';
+
+async function updateSpMvmtHelper() {
+  if (!currentTournamentId) return;
+  const tData = await dirFetch(`/tournaments/${currentTournamentId}`);
+  const t = tData.data;
+  if (!t) {
+    document.getElementById('sp-mvmt-planner').style.display = 'none';
+    document.getElementById('manual-assign-card').style.display = 'none';
+    return;
+  }
+  // If this tournament already has a manual movement, show the assignment UI
+  if (t.movementType === 'manual') {
+    document.getElementById('movement-type').value = 'manual';
+    document.getElementById('manual-mvmt-controls').style.display = '';
+    document.getElementById('manual-assign-card').style.display = '';
+    document.getElementById('sp-mvmt-planner').style.display = 'none';
+    loadManualAssignment();
+    return;
+  }
+  document.getElementById('manual-assign-card').style.display = 'none';
+  if (t.scoringFormat !== 'simpairs') {
+    document.getElementById('sp-mvmt-planner').style.display = 'none';
+    return;
+  }
+  // Derive movement format from tournament type (pairs/individual)
+  spMvmtFormat = (t.tournamentType === 'individual') ? 'individual' : 'pairs';
+
+  // Get checked-in entries to know player count
+  const entriesData = await dirFetch(`/tournaments/${currentTournamentId}/entries?checkInStatus=checked_in`);
+  const numCheckedIn = (entriesData.data || []).length;
+  // Pass numCheckedIn as numPlayers — calcSpSuggestions divides by 2 (pairs) or 4 (individual) internally
+  spMvmtNumPlayers = numCheckedIn;
+
+  // Get SimPairs total hands
+  let totalSimHands = 0;
+  if (t.simPairsTournamentId) {
+    const spData  = await dirFetch(`/sim-pairs/${t.simPairsTournamentId}`);
+    totalSimHands = spData.data?.totalBoards || spData.data?.boards?.length || 0;
+  }
+  spMvmtTotalSimHands = totalSimHands;
+  spMvmtSelectedBpr   = null; spMvmtSelectedRounds = null;
+
+  // Prefill max hands
+  const maxHandsEl = document.getElementById('sp-mvmt-maxhands');
+  if (totalSimHands > 0 && !maxHandsEl.value) maxHandsEl.value = totalSimHands;
+
+  const formatLabel = spMvmtFormat === 'individual' ? 'Individual' : 'Pairs';
+  const tablesCalc  = spMvmtFormat === 'individual' ? Math.floor(numCheckedIn / 4) : Math.floor(numCheckedIn / 2);
+  document.getElementById('sp-mvmt-planner').style.display = '';
+  document.getElementById('sp-mvmt-info').textContent =
+    `${formatLabel} · ${numCheckedIn} entries (${tablesCalc} tables) · SimPairs has ${totalSimHands} hands`;
+  renderSpMvmtSuggestions(parseInt(maxHandsEl.value) || 0);
+}
+
+function renderSpMvmtSuggestions(maxHands) {
+  const suggs = calcSpSuggestions(spMvmtNumPlayers, spMvmtTotalSimHands, maxHands, spMvmtFormat);
+  renderSpSuggestions(document.getElementById('sp-mvmt-sugg-rows'), suggs, spMvmtSelectedBpr, 'mvmt');
 }
 
 async function loadPlayers() {
@@ -537,7 +1039,8 @@ function renderPlayers(players) {
       <td>${p.fullName}${p.isActive ? '' : ' <span style="color:#555;font-size:.75rem">(inactive)</span>'}</td>
       <td>${p.email || '—'}</td>
       <td>${p.memberId || '—'}</td>
-      <td>
+      <td style="display:flex;gap:4px;flex-wrap:wrap;align-items:flex-start">
+        ${currentTournamentId && p.isActive ? `<button class="btn btn-sm btn-primary" onclick="addPlayerToTournament('${p.playerId}','${esc(p.fullName)}')">Add to tournament</button>` : ''}
         ${p.isActive
           ? `<button class="btn btn-sm btn-secondary" onclick="setPlayerActive('${p.playerId}', false)">Deactivate</button>`
           : `<button class="btn btn-sm btn-primary" onclick="setPlayerActive('${p.playerId}', true)">Activate</button>`
@@ -545,6 +1048,95 @@ function renderPlayers(players) {
       </td>
     </tr>`).join('')}</tbody>
   </table>`;
+}
+
+async function addPlayerToTournament(playerId, playerName) {
+  if (!currentTournamentId) {
+    showAlert('player-add-msg', 'No tournament selected. Select a tournament first.', 'error');
+    return;
+  }
+  const res = await dirFetch(`/tournaments/${currentTournamentId}/entries`, {
+    method: 'POST',
+    body: JSON.stringify({ entryType: 'individual', members: [{ playerId, memberOrder: 1, isPrimaryContact: true }] })
+  });
+  if (res.error) { showAlert('player-add-msg', `${playerName}: ${res.error.message}`, 'error'); return; }
+  showAlert('player-add-msg', `${playerName} added to tournament (${res.data.entryId}).`, 'success');
+  loadEntries();
+  loadMatchPairs();
+}
+
+let unmatchedCache = [];   // [{entryId, displayName}] — kept in sync after each pair formed
+
+async function loadMatchPairs() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const tData = await dirFetch(`/tournaments/${tid}`);
+  const t = tData.data;
+  const isPairs = t && t.tournamentType === 'pairs';
+  document.getElementById('match-pairs-card').style.display = isPairs ? '' : 'none';
+  if (!isPairs) return;
+
+  const data = await dirFetch(`/tournaments/${tid}/entries?entryType=individual`);
+  unmatchedCache = (data.data || []).filter(e => !e.deletedAt);
+  renderMatchPairsGrid();
+}
+
+function renderMatchPairsGrid() {
+  const el = document.getElementById('match-pairs-grid');
+  if (unmatchedCache.length === 0) {
+    el.innerHTML = '<div class="empty">No unmatched players.</div>';
+    return;
+  }
+  const selStyle = 'background:#0d1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:5px 8px;flex:1;min-width:0';
+  el.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:.88rem">
+      <thead><tr style="color:#8b949e;text-align:left;border-bottom:1px solid #30363d">
+        <th style="padding:6px 8px">Player</th>
+        <th style="padding:6px 8px">Partner</th>
+        <th style="padding:6px 8px"></th>
+      </tr></thead>
+      <tbody>
+        ${unmatchedCache.map(p => `
+          <tr data-eid="${p.entryId}" style="border-bottom:1px solid #21262d">
+            <td style="padding:8px 8px;font-weight:600;color:#eee">${esc(p.displayName)}</td>
+            <td style="padding:4px 8px">
+              <select data-for="${p.entryId}" onchange="onPartnerSelectChange('${p.entryId}')"
+                style="${selStyle}">
+                <option value="">— choose partner —</option>
+                ${unmatchedCache.filter(q => q.entryId !== p.entryId)
+                  .map(q => `<option value="${q.entryId}">${esc(q.displayName)}</option>`).join('')}
+              </select>
+            </td>
+            <td style="padding:4px 8px">
+              <button class="btn btn-primary btn-sm" id="pair-btn-${p.entryId}" disabled
+                onclick="mergePairFor('${p.entryId}')">Pair</button>
+            </td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+function onPartnerSelectChange(eid) {
+  const sel = document.querySelector(`select[data-for="${eid}"]`);
+  const btn = document.getElementById(`pair-btn-${eid}`);
+  if (btn) btn.disabled = !sel?.value;
+}
+
+async function mergePairFor(e1) {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const sel = document.querySelector(`select[data-for="${e1}"]`);
+  const e2 = sel?.value;
+  if (!e2) return;
+  const res = await dirFetch(`/tournaments/${tid}/entries/merge-pair`, {
+    method: 'POST', body: JSON.stringify({ entry1Id: e1, entry2Id: e2 })
+  });
+  if (res.error) { showAlert('match-pairs-msg', res.error.message, 'error'); return; }
+  showAlert('match-pairs-msg', `Paired: ${res.data.displayName}`, 'success');
+  // Remove both from cache and re-render without a full reload
+  unmatchedCache = unmatchedCache.filter(p => p.entryId !== e1 && p.entryId !== e2);
+  renderMatchPairsGrid();
+  loadEntries();
 }
 
 async function setPlayerActive(playerId, isActive) {
@@ -681,22 +1273,43 @@ async function generateMovement() {
   if (entries.length === 0) { showAlert('movement-msg', 'No checked-in entries found.', 'error'); return; }
 
   const entryIds = entries.map(e => e.entryId);
-  const movementType = document.getElementById('movement-type').value;
-
   const tournamentData = await dirFetch(`/tournaments/${tid}`);
   const t = tournamentData.data;
+  // For SimPairs use the movement type stored on the tournament; otherwise use the UI selector
+  const movementType = t.scoringFormat === 'simpairs'
+    ? (t.movementType || 'mitchell')
+    : document.getElementById('movement-type').value;
 
-  const body = {
-    movementType,
-    entryIds,
-    boardsPerRound: t.boardsPerRound,
-    numberOfRounds: t.numberOfRounds
-  };
+  // Manual movement: no auto-calculation, just create skeleton
+  if (movementType === 'manual') {
+    const boardsPerRound = parseInt(document.getElementById('manual-bpr').value) || t.boardsPerRound || 3;
+    const numberOfRounds = parseInt(document.getElementById('manual-rounds').value) || 1;
+    const numberOfTables = parseInt(document.getElementById('manual-tables').value) || 1;
+    const body = { movementType: 'manual', boardsPerRound, numberOfRounds, numberOfTables };
+    const res = await dirFetch(`/tournaments/${tid}/movement/generate`, { method: 'POST', body: JSON.stringify(body) });
+    if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
+    showAlert('movement-msg', `Manual movement created: ${res.data.roundsGenerated} rounds, ${res.data.tablesPerRound} tables, ${boardsPerRound} hands/round.`, 'success');
+    loadManualAssignment();
+    return;
+  }
 
+  let boardsPerRound = t.boardsPerRound;
+  let numberOfRounds = t.numberOfRounds;
+
+  // For SimPairs: apply the selected suggestion before generating
+  if (t.scoringFormat === 'simpairs') {
+    if (!spMvmtSelectedBpr) { showAlert('movement-msg', 'Select a movement configuration from the suggestions above.', 'error'); return; }
+    boardsPerRound = spMvmtSelectedBpr;
+    numberOfRounds = spMvmtSelectedRounds;
+    // Update tournament with chosen rounds/BPR
+    await dirFetch(`/tournaments/${tid}`, { method: 'PATCH', body: JSON.stringify({ boardsPerRound, numberOfRounds, totalBoards: spMvmtSelectedTotal }) });
+  }
+
+  const body = { movementType, entryIds, boardsPerRound, numberOfRounds };
   const res = await dirFetch(`/tournaments/${tid}/movement/generate`, { method: 'POST', body: JSON.stringify(body) });
   if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
 
-  showAlert('movement-msg', `Movement generated: ${res.data.roundsGenerated} rounds, ${res.data.tablesPerRound} tables per round.`, 'success');
+  showAlert('movement-msg', `Movement generated: ${res.data.roundsGenerated} rounds, ${res.data.tablesPerRound} tables, ${boardsPerRound} hands/round.`, 'success');
 }
 
 async function publishMovement() {
@@ -705,6 +1318,124 @@ async function publishMovement() {
   const res = await dirFetch(`/tournaments/${tid}/movement/publish`, { method: 'POST', body: JSON.stringify({}) });
   if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
   showAlert('movement-msg', 'Movement published to players.', 'success');
+}
+
+function onMovementTypeChange() {
+  const v = document.getElementById('movement-type').value;
+  document.getElementById('manual-mvmt-controls').style.display = v === 'manual' ? '' : 'none';
+  document.getElementById('manual-assign-card').style.display = v === 'manual' ? '' : 'none';
+  if (v === 'manual') loadManualAssignment();
+}
+
+// ─── Manual assignment helpers ────────────────────────────────────────────────
+let manualEntryCache = [];
+
+async function loadManualAssignment() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const [mvmtData, entriesData] = await Promise.all([
+    dirFetch(`/tournaments/${tid}/movement`),
+    dirFetch(`/tournaments/${tid}/entries?checkInStatus=checked_in`)
+  ]);
+  const { rounds } = mvmtData.data || {};
+  manualEntryCache = entriesData.data || [];
+  const el = document.getElementById('manual-assign-grid');
+  if (!el) return;
+  if (!rounds || rounds.length === 0) {
+    el.innerHTML = '<div class="empty">No movement generated yet. Click "Generate Movement" first.</div>';
+    return;
+  }
+  el.innerHTML = renderManualGrid(rounds, manualEntryCache);
+}
+
+function buildEntryOptions(entries, selectedId) {
+  return '<option value="">— unassigned —</option>' +
+    entries.map(e => `<option value="${e.entryId}"${selectedId === e.entryId ? ' selected' : ''}>${esc(e.displayName || e.entryId)}</option>`).join('');
+}
+
+function renderManualGrid(rounds, entries) {
+  let html = '';
+  for (const round of rounds) {
+    const statusColor = round.status === 'open' ? '#2ecc71' : '#8b949e';
+    html += `<div style="margin-bottom:20px">
+      <div style="font-weight:700;color:#e94560;margin-bottom:8px">
+        Round ${round.roundNumber}
+        <span style="background:${statusColor}22;color:${statusColor};border-radius:4px;padding:1px 7px;font-size:.72rem;font-weight:600;margin-left:6px">${round.status}</span>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+        <thead><tr style="border-bottom:1px solid #30363d;color:#8b949e;text-align:left">
+          <th style="padding:6px 8px">Table</th>
+          <th style="padding:6px 8px">Hands</th>
+          <th style="padding:6px 8px">NS Pair</th>
+          <th style="padding:6px 8px">EW Pair</th>
+        </tr></thead>
+        <tbody>`;
+    for (const table of round.tables) {
+      const taId = table.tableAssignmentId;
+      const boardStr = table.boardStart === table.boardEnd
+        ? `${table.boardStart}` : `${table.boardStart}–${table.boardEnd}`;
+      const nsEntry = table.seats.find(s => s.seat === 'N')?.entryId || '';
+      const ewEntry = table.seats.find(s => s.seat === 'E')?.entryId || '';
+      html += `<tr style="border-bottom:1px solid #21262d" data-ta="${taId}">
+        <td style="padding:6px 8px;font-weight:700;color:#58a6ff">Table ${table.tableNumber}</td>
+        <td style="padding:6px 8px;color:#8b949e">${boardStr}</td>
+        <td style="padding:6px 8px">
+          <select data-ta="${taId}" data-dir="ns" style="width:100%;background:#0d1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:4px 6px">
+            ${buildEntryOptions(entries, nsEntry)}
+          </select>
+        </td>
+        <td style="padding:6px 8px">
+          <select data-ta="${taId}" data-dir="ew" style="width:100%;background:#0d1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:4px 6px">
+            ${buildEntryOptions(entries, ewEntry)}
+          </select>
+        </td>
+      </tr>`;
+    }
+    html += '</tbody></table></div>';
+  }
+  return html;
+}
+
+async function saveManualSeats(taId) {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const nsEl = document.querySelector(`select[data-ta="${taId}"][data-dir="ns"]`);
+  const ewEl = document.querySelector(`select[data-ta="${taId}"][data-dir="ew"]`);
+  const nsEid = nsEl?.value || null;
+  const ewEid = ewEl?.value || null;
+  const seats = [
+    ...(nsEid ? [{ seat: 'N', entryId: nsEid }, { seat: 'S', entryId: nsEid }] : [{ seat: 'N' }, { seat: 'S' }]),
+    ...(ewEid ? [{ seat: 'E', entryId: ewEid }, { seat: 'W', entryId: ewEid }] : [{ seat: 'E' }, { seat: 'W' }])
+  ];
+  const res = await dirFetch(`/tournaments/${tid}/movement/tables/${taId}/seats`, {
+    method: 'PATCH', body: JSON.stringify({ seats })
+  });
+  if (res.error) { showAlert('manual-assign-msg', `Table ${taId}: ${res.error.message}`, 'error'); return; }
+  showAlert('manual-assign-msg', `Table assignment saved.`, 'success');
+}
+
+async function saveAllManualSeats() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+  const allSelects = document.querySelectorAll('#manual-assign-grid select[data-ta][data-dir="ns"]');
+  let ok = 0, fail = 0;
+  for (const sel of allSelects) {
+    const taId = sel.dataset.ta;
+    const nsEid = sel.value || null;
+    const ewEl  = document.querySelector(`select[data-ta="${taId}"][data-dir="ew"]`);
+    const ewEid = ewEl?.value || null;
+    const seats = [
+      ...(nsEid ? [{ seat: 'N', entryId: nsEid }, { seat: 'S', entryId: nsEid }] : [{ seat: 'N' }, { seat: 'S' }]),
+      ...(ewEid ? [{ seat: 'E', entryId: ewEid }, { seat: 'W', entryId: ewEid }] : [{ seat: 'E' }, { seat: 'W' }])
+    ];
+    const res = await dirFetch(`/tournaments/${tid}/movement/tables/${taId}/seats`, {
+      method: 'PATCH', body: JSON.stringify({ seats })
+    });
+    res.error ? fail++ : ok++;
+  }
+  showAlert('manual-assign-msg',
+    fail === 0 ? `All ${ok} tables saved.` : `${ok} saved, ${fail} failed.`,
+    fail === 0 ? 'success' : 'error');
 }
 
 async function openRound() {
@@ -850,7 +1581,7 @@ async function loadDirectorStandings() {
   if (!rows || rows.length === 0) { el.innerHTML = '<div class="empty">No standings yet.</div>'; return; }
 
   el.innerHTML = `<table>
-    <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Matchpoints</th><th>%</th><th>Boards</th></tr></thead>
+    <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Matchpoints</th><th>%</th><th>Hands</th></tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td style="font-weight:700;color:#58a6ff">${r.rank}</td>
       <td>${r.displayName}</td>
@@ -924,7 +1655,7 @@ async function loadDirectorChart() {
 function showPanel(name) {
   document.querySelectorAll('.panel').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach((el, i) => {
-    el.classList.toggle('active', ['tournaments','players','setup','dashboard','scores','standings','chart'][i] === name);
+    el.classList.toggle('active', ['tournaments','players','setup','dashboard','scores','standings','chart','simpairs'][i] === name);
   });
   document.getElementById('panel-' + name).classList.add('active');
 
@@ -932,7 +1663,374 @@ function showPanel(name) {
   if (name === 'scores') loadScores();
   if (name === 'standings') loadDirectorStandings();
   if (name === 'players') loadPlayers();
-  if (name === 'setup') loadEntries();
+  if (name === 'setup') { loadEntries(); loadMatchPairs(); }
+}
+
+// ─── Sim Pairs ────────────────────────────────────────────────────────────────
+
+async function loadSimPairs() {
+  const el = document.getElementById('sp-list');
+  el.innerHTML = '<div class="empty">Loading…</div>';
+  const data = await dirFetch('/sim-pairs');
+  if (!data.data || data.data.length === 0) {
+    el.innerHTML = '<div class="empty">No sim tournaments imported yet.</div>';
+    return;
+  }
+  el.innerHTML = `<table>
+    <thead><tr>
+      <th>Name</th><th>Site</th><th>Tournament ID</th><th>Session ID</th><th>Date</th><th>Hands</th><th>Imported</th><th></th>
+    </tr></thead>
+    <tbody>${data.data.map(t => `
+      <tr>
+        <td>${esc(t.name)}</td>
+        <td style="font-size:.82rem">${esc(t.siteName || '—')}</td>
+        <td style="font-size:.82rem">${esc(t.externalTournamentId || '—')}</td>
+        <td>${esc(t.sessionId || '—')}</td>
+        <td>${esc(t.date || '—')}</td>
+        <td>${t.totalBoards ?? '—'}</td>
+        <td style="font-size:.78rem;color:#8b949e">${t.importedAt ? t.importedAt.slice(0, 10) : ''}</td>
+        <td style="display:flex;gap:6px">
+          <button class="btn btn-blue btn-sm" onclick="spViewTournament('${t.id}','${esc(t.name)}')">View</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteSimPairs('${t.id}', this)">Delete</button>
+        </td>
+      </tr>`).join('')}
+    </tbody>
+  </table>`;
+}
+
+async function importSimPairsUrl() {
+  const msgEl = document.getElementById('sp-url-msg');
+  msgEl.innerHTML = '';
+  const name          = document.getElementById('sp-url-name').value.trim();
+  const pageUrl       = document.getElementById('sp-url-page').value.trim();
+  const csvUrl        = document.getElementById('sp-url-csv').value.trim();
+  const pbnUrl        = document.getElementById('sp-url-pbn').value.trim();
+  const commentaryUrl = document.getElementById('sp-url-commentary').value.trim();
+  const sessionId     = document.getElementById('sp-url-sessionid').value.trim();
+  const date          = document.getElementById('sp-url-date').value;
+  const siteName      = document.getElementById('sp-url-sitename').value.trim();
+  const extId         = document.getElementById('sp-url-extid').value.trim();
+
+  if (!pageUrl && !csvUrl && !pbnUrl) {
+    msgEl.innerHTML = '<div class="alert alert-error">Provide a results page URL, or at least one file URL.</div>'; return;
+  }
+
+  msgEl.innerHTML = '<div class="alert alert-info">Importing… this may take a moment.</div>';
+  const body = {};
+  if (name)          body.name          = name;
+  if (pageUrl)       body.pageUrl       = pageUrl;
+  if (csvUrl)        body.csvUrl        = csvUrl;
+  if (pbnUrl)        body.pbnUrl        = pbnUrl;
+  if (commentaryUrl) body.commentaryUrl = commentaryUrl;
+  if (sessionId)     body.sessionId     = sessionId;
+  if (date)          body.date          = date;
+  if (siteName)      body.siteName      = siteName;
+  if (extId)         body.externalTournamentId = extId;
+
+  let res;
+  try {
+    res = await dirFetch('/sim-pairs/import', { method: 'POST', body: JSON.stringify(body) });
+  } catch (err) {
+    msgEl.innerHTML = `<div class="alert alert-error">Network error: ${esc(err.message)}</div>`;
+    return;
+  }
+  if (res.error) {
+    msgEl.innerHTML = `<div class="alert alert-error">${esc(res.error.message)}</div>`;
+    return;
+  }
+  const r = Array.isArray(res.data) ? res.data : [res.data];
+  msgEl.innerHTML = `<div class="alert alert-success">Imported ${r.length} tournament(s): ${r.map(t =>
+    `<strong>${esc(t.name)}</strong>${t.siteName ? ` (${esc(t.siteName)}${t.externalTournamentId ? ' #' + esc(t.externalTournamentId) : ''})` : ''} — ${t.boardsImported} boards, ${t.frequencyRowsImported} freq rows`).join('; ')}</div>`;
+  ['sp-url-name','sp-url-page','sp-url-csv','sp-url-pbn','sp-url-commentary','sp-url-sessionid','sp-url-date','sp-url-sitename','sp-url-extid']
+    .forEach(id => { document.getElementById(id).value = ''; });
+  loadSimPairs();
+}
+
+async function importSimPairsFile() {
+  const msgEl = document.getElementById('sp-file-msg');
+  msgEl.innerHTML = '';
+  const name      = document.getElementById('sp-file-name').value.trim();
+  const sessionId = document.getElementById('sp-file-sessionid').value.trim();
+  const date      = document.getElementById('sp-file-date').value;
+  const siteName  = document.getElementById('sp-file-sitename').value.trim();
+  const extId     = document.getElementById('sp-file-extid').value.trim();
+  const csvFile   = document.getElementById('sp-file-csv').files[0];
+  const pbnFile   = document.getElementById('sp-file-pbn').files[0];
+  const commFile  = document.getElementById('sp-file-commentary').files[0];
+
+  if (!name) { msgEl.innerHTML = '<div class="alert alert-error">Name is required.</div>'; return; }
+  if (!csvFile && !pbnFile) { msgEl.innerHTML = '<div class="alert alert-error">Provide at least a CSV or PBN file.</div>'; return; }
+
+  msgEl.innerHTML = '<div class="alert alert-info">Importing…</div>';
+  const fd = new FormData();
+  fd.append('name', name);
+  if (sessionId) fd.append('sessionId', sessionId);
+  if (date)      fd.append('date', date);
+  if (siteName)  fd.append('siteName', siteName);
+  if (extId)     fd.append('externalTournamentId', extId);
+  if (csvFile)   fd.append('csvFile', csvFile);
+  if (pbnFile)   fd.append('pbnFile', pbnFile);
+  if (commFile)  fd.append('commentaryFile', commFile);
+
+  let res;
+  try {
+    res = await fetch(`${API}/sim-pairs/import/file`, {
+      method: 'POST',
+      headers: { 'X-Director-Token': dirToken },
+      body: fd
+    }).then(r => r.json());
+  } catch (err) {
+    msgEl.innerHTML = `<div class="alert alert-error">Network error: ${esc(err.message)}</div>`;
+    return;
+  }
+
+  if (res.error) {
+    msgEl.innerHTML = `<div class="alert alert-error">${esc(res.error.message)}</div>`;
+    return;
+  }
+  const t = res.data;
+  msgEl.innerHTML = `<div class="alert alert-success">Imported "<strong>${esc(t.name)}</strong>"${t.siteName ? ` from ${esc(t.siteName)}` : ''}${t.externalTournamentId ? ` #${esc(t.externalTournamentId)}` : ''} — ${t.boardsImported} boards, ${t.frequencyRowsImported} frequency rows${t.boardsWithCommentary ? `, ${t.boardsWithCommentary} boards with commentary` : ''}.</div>`;
+  ['sp-file-name','sp-file-sessionid','sp-file-date','sp-file-sitename','sp-file-extid'].forEach(id => { document.getElementById(id).value = ''; });
+  ['sp-file-csv','sp-file-pbn','sp-file-commentary'].forEach(id => { document.getElementById(id).value = ''; });
+  loadSimPairs();
+}
+
+async function deleteSimPairs(id, btn) {
+  if (!confirm('Delete this sim tournament and all its data?')) return;
+  btn.disabled = true;
+  const res = await dirFetch(`/sim-pairs/${id}`, { method: 'DELETE' });
+  if (res.error) { alert(res.error.message); btn.disabled = false; return; }
+  loadSimPairs();
+}
+
+// ─── Sim Pairs detail views ───────────────────────────────────────────────────
+
+let spCurrentId = null;
+
+function spShowOnly(cardId) {
+  ['sp-list-card','sp-detail-card','sp-board-card'].forEach(id => {
+    document.getElementById(id).style.display = id === cardId ? '' : 'none';
+  });
+  // Hide import cards too when viewing detail
+  const hide = cardId !== 'sp-list-card';
+  document.querySelectorAll('#panel-simpairs > .card:not(#sp-detail-card):not(#sp-board-card):not(#sp-list-card)')
+    .forEach(el => { el.style.display = hide ? 'none' : ''; });
+}
+
+async function spViewTournament(id, name) {
+  spCurrentId = id;
+  document.getElementById('sp-detail-title').textContent = name;
+  document.getElementById('sp-detail-boards').innerHTML = '<div class="empty">Loading…</div>';
+  spShowOnly('sp-detail-card');
+
+  const res = await dirFetch(`/sim-pairs/${id}`);
+  if (res.error) { document.getElementById('sp-detail-boards').innerHTML = `<div class="alert alert-error">${esc(res.error.message)}</div>`; return; }
+  const t = res.data;
+
+  if (!t.boards || t.boards.length === 0) {
+    document.getElementById('sp-detail-boards').innerHTML = '<div class="empty">No boards found.</div>';
+    return;
+  }
+
+  document.getElementById('sp-detail-boards').innerHTML = `
+    <div class="board-grid">
+      ${t.boards.map(b => `
+        <div class="board-tile" onclick="spViewBoard('${id}', ${b.boardNumber})">
+          <div class="bt-num">${b.boardNumber}</div>
+          <div class="bt-dlr">Dlr: ${b.dealer || '?'}</div>
+          <div class="bt-vul">${spVulLabel(b.vulnerability)}</div>
+          <div style="margin-top:4px;font-size:.72rem;color:#8b949e">${b.totalPlays ?? 0} plays</div>
+        </div>`).join('')}
+    </div>`;
+}
+
+function spVulLabel(v) {
+  if (!v) return '';
+  const s = String(v).toLowerCase();
+  if (s === 'none' || s === 'love') return 'None vul';
+  if (s === 'ns')   return 'N/S vul';
+  if (s === 'ew')   return 'E/W vul';
+  if (s === 'all' || s === 'both') return 'All vul';
+  return v;
+}
+
+function spBackToList() {
+  spShowOnly('sp-list-card');
+  document.querySelectorAll('#panel-simpairs > .card').forEach(el => { el.style.display = ''; });
+}
+
+function spBackToTournament() {
+  spShowOnly('sp-detail-card');
+}
+
+async function spViewBoard(simId, boardNum) {
+  document.getElementById('sp-board-title').textContent = `Board ${boardNum}`;
+  document.getElementById('sp-board-content').innerHTML = '<div class="empty">Loading…</div>';
+  spShowOnly('sp-board-card');
+
+  const res = await dirFetch(`/sim-pairs/${simId}/boards/${boardNum}`);
+  if (res.error) { document.getElementById('sp-board-content').innerHTML = `<div class="alert alert-error">${esc(res.error.message)}</div>`; return; }
+  const b = res.data;
+
+  const maxFreq = b.frequencies.reduce((m, f) => Math.max(m, f.frequency), 1);
+  const maxMP   = b.frequencies.reduce((m, f) => Math.max(m, f.nsMatchpoints ?? 0, f.ewMatchpoints ?? 0), 1);
+
+  document.getElementById('sp-board-content').innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start">
+      <div>
+        <div class="section-title">Card Distribution</div>
+        ${spRenderDiagram(b)}
+      </div>
+      <div>
+        <div class="section-title" style="margin-bottom:10px">Scores &amp; Frequencies</div>
+        ${b.frequencies.length === 0 ? '<div class="empty">No frequency data.</div>' : `
+        <table class="freq-table" style="width:100%">
+          <thead><tr>
+            <th>Score</th><th>Freq</th>
+            ${b.frequencies[0].nsMatchpoints != null ? '<th>NS MPs</th><th>EW MPs</th>' : ''}
+          </tr></thead>
+          <tbody>${b.frequencies.map(f => `
+            <tr>
+              <td>${f.score > 0 ? '+' : ''}${f.score}</td>
+              <td>
+                ${f.frequency}
+                <span class="mp-bar-wrap"><span class="mp-bar" style="width:${Math.round(f.frequency/maxFreq*80)}px"></span></span>
+              </td>
+              ${f.nsMatchpoints != null ? `
+              <td>${f.nsMatchpoints != null ? Math.round(f.nsMatchpoints) : '—'}</td>
+              <td>${f.ewMatchpoints != null ? Math.round(f.ewMatchpoints) : '—'}</td>` : ''}
+            </tr>`).join('')}
+          </tbody>
+        </table>`}
+        ${b.makeableContracts ? `
+          <div class="section-title" style="margin-top:20px;margin-bottom:8px">Makeable Contracts</div>
+          ${spMakeableTable(b.makeableContracts)}` : ''}
+        ${b.commentary ? `
+          <div class="section-title" style="margin-top:20px;margin-bottom:8px">Commentary</div>
+          <div style="font-size:.83rem;line-height:1.7;color:#c9d1d9;white-space:pre-wrap">${esc(spCleanCommentary(b.commentary))}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+function spParseDeal(dealString) {
+  if (!dealString) return null;
+  const colonIdx = dealString.indexOf(':');
+  if (colonIdx < 0) return null;
+  const dealer   = dealString[0].toUpperCase();
+  const hands    = dealString.slice(colonIdx + 1).trim().split(/\s+/);
+  const order    = { N:['N','E','S','W'], E:['E','S','W','N'], S:['S','W','N','E'], W:['W','N','E','S'] }[dealer] || ['N','E','S','W'];
+  const result   = {};
+  for (let i = 0; i < Math.min(hands.length, 4); i++) {
+    const [s, h, d, c] = hands[i].split('.');
+    result[order[i]] = { S: s||'', H: h||'', D: d||'', C: c||'' };
+  }
+  return result;
+}
+
+function spHandHtml(hand) {
+  if (!hand) return '<em style="color:#555">—</em>';
+  const fmt = c => c.replace(/T/g, '10');
+  return ['S','H','D','C'].map((suit, i) => {
+    const cls   = ['suit-s','suit-h','suit-d','suit-c'][i];
+    const cards = fmt(hand[suit]) || '—';
+    return `<div class="suit ${cls}">${cards}</div>`;
+  }).join('');
+}
+
+function spCleanCommentary(text) {
+  // Strip the hand-diagram block at the top of the commentary.
+  // The diagram lines contain only suit chars ([ ] { }), card values, spaces and digits.
+  // Real prose starts at the first line that begins with a letter word.
+  const lines = text.split('\n');
+  let proseStart = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    // A prose line starts with a capital or lowercase letter followed by more letters
+    if (/^[A-Za-z]{2}/.test(t)) { proseStart = i; break; }
+  }
+  const prose = lines.slice(proseStart).join('\n').trim();
+
+  // Replace PDF-encoded suit symbols with Unicode equivalents
+  // [ = ♠  ] = ♥  { = ♦  } = ♣
+  return prose
+    .replace(/\[/g, '♠')
+    .replace(/\]/g, '♥')
+    .replace(/\{/g, '♦')
+    .replace(/\}/g, '♣');
+}
+
+function spMakeableTable(mc) {
+  const denoms = ['NT','S','H','D','C'];
+  const denomLabels = { NT:'NT', S:'♠', H:'♥', D:'♦', C:'♣' };
+  const denomColors = { NT:'#e0e0e0', S:'#58a6ff', H:'#f85149', D:'#f0883e', C:'#3fb950' };
+  const dirs  = ['N','S','E','W'];
+
+  // Determine N/S vs E/W colour coding
+  const nsStyle = 'background:rgba(31,111,235,0.15);';
+  const ewStyle = 'background:rgba(218,54,51,0.12);';
+
+  const header = `<tr><th style="text-align:center;padding:5px 8px"></th>${denoms.map(d =>
+    `<th style="text-align:center;padding:5px 8px;color:${denomColors[d]}">${denomLabels[d]}</th>`
+  ).join('')}</tr>`;
+
+  const rows = dirs.map(dir => {
+    const bg = (dir === 'N' || dir === 'S') ? nsStyle : ewStyle;
+    const cells = denoms.map(d => {
+      const tricks = mc[dir]?.[d];
+      if (tricks == null) return `<td style="text-align:center;padding:5px 8px;color:#555">—</td>`;
+      const level = tricks - 6;  // minimum level to make (tricks needed = level+6)
+      const colour = tricks >= 10 ? '#3fb950' : tricks >= 8 ? '#f0883e' : '#8b949e';
+      const label  = level > 0 ? `${level}${d === 'NT' ? 'NT' : denomLabels[d]}` : '—';
+      return `<td style="text-align:center;padding:5px 8px;color:${colour}" title="${tricks} tricks">${label}</td>`;
+    }).join('');
+    return `<tr style="${bg}"><td style="padding:5px 10px;font-weight:700;color:#e0e0e0">${dir}</td>${cells}</tr>`;
+  }).join('');
+
+  return `<table style="width:100%;border-collapse:collapse;font-size:.85rem">
+    <thead>${header}</thead><tbody>${rows}</tbody>
+  </table>
+  <div style="font-size:.72rem;color:#555;margin-top:6px">
+    <span style="color:#3fb950">■</span> game+ (10+ tricks) &nbsp;
+    <span style="color:#f0883e">■</span> part-score (8–9) &nbsp;
+    hover for exact trick count
+  </div>`;
+}
+
+function spRenderDiagram(b) {
+  const hands = spParseDeal(b.dealString);
+  const hcp   = b.hcp || {};
+  const dirs  = ['N','S','E','W'];
+  const labels = { N:'North', S:'South', E:'East', W:'West' };
+
+  function box(dir) {
+    const h = hands ? hands[dir] : null;
+    const pts = hcp[dir];
+    return `<div class="hd-${dir.toLowerCase() === 'n' ? 'north' : dir.toLowerCase() === 's' ? 'south' : dir.toLowerCase() === 'e' ? 'east' : 'west'}">
+      <div class="hd-label">${labels[dir]}${pts != null ? ` <span class="hcp-badge">${pts} HCP</span>` : ''}</div>
+      ${spHandHtml(h)}
+    </div>`;
+  }
+
+  const dealer = b.dealer || '?';
+  const vul    = spVulLabel(b.vulnerability);
+
+  return `
+    <div style="margin-bottom:8px;font-size:.8rem;color:#8b949e">Dealer: <strong style="color:#e0e0e0">${dealer}</strong> &nbsp; ${vul}</div>
+    <div class="hand-diagram">
+      ${box('N')}
+      <div class="hd-middle">
+        ${box('W')}
+        <div class="hd-center">
+          <div style="text-align:center;line-height:1.8">
+            <div style="color:#58a6ff;font-weight:700">N</div>
+            <div>W &nbsp; E</div>
+            <div>S</div>
+          </div>
+        </div>
+        ${box('E')}
+      </div>
+      ${box('S')}
+    </div>`;
 }
 
 // Init
@@ -941,6 +2039,16 @@ if (savedToken) {
   dirToken = savedToken;
   showApp();
 }
+
+(function rescaleBg() {
+  function apply() {
+    const s = Math.min(window.innerWidth / 1400, window.innerHeight / 900);
+    const el = document.getElementById('bg-scene-inner');
+    if (el) el.style.setProperty('--bg-scale', s);
+  }
+  apply();
+  window.addEventListener('resize', apply);
+})();
 </script>
 </body>
 </html>

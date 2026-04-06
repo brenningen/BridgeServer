@@ -17,13 +17,16 @@ function formatTournament(row) {
     timezone: row.timezone,
     status: row.status,
     tournamentType: row.tournament_type,
+    scoringFormat: row.scoring_format || 'duplicate',
+    isSwiss: !!row.is_swiss,
     scoringMethod: row.scoring_method,
     movementType: row.movement_type,
     boardsPerRound: row.boards_per_round,
     numberOfRounds: row.number_of_rounds,
     totalBoards: row.total_boards,
     confirmationRequired: !!row.confirmation_required,
-    liveStandingsVisible: !!row.live_standings_visible
+    liveStandingsVisible: !!row.live_standings_visible,
+    simPairsTournamentId: row.sim_pairs_tournament_id ? `sp_${row.sim_pairs_tournament_id}` : null
   };
 }
 
@@ -31,30 +34,43 @@ function formatTournament(row) {
 router.post('/', requireDirector, function createTournament(req, res) {
   const db = getDb();
   const {
-    name, venue, startsAt, timezone, tournamentType, scoringMethod,
+    name, venue, startsAt, timezone, tournamentType, scoringFormat, isSwiss, scoringMethod,
     movementType, boardsPerRound, numberOfRounds, totalBoards,
-    confirmationRequired, liveStandingsVisible
+    confirmationRequired, liveStandingsVisible, simPairsTournamentId
   } = req.body;
 
   if (!name) return res.sendError('validation_error', 'name is required.');
   if (!tournamentType || !['pairs', 'individual'].includes(tournamentType)) {
     return res.sendError('validation_error', 'tournamentType must be "pairs" or "individual".');
   }
+  const fmt = scoringFormat || 'duplicate';
+  if (!['duplicate', 'simpairs'].includes(fmt)) {
+    return res.sendError('validation_error', 'scoringFormat must be "duplicate" or "simpairs".');
+  }
+  if (fmt === 'simpairs' && !simPairsTournamentId) {
+    return res.sendError('validation_error', 'simPairsTournamentId is required for SimPairs tournaments.');
+  }
   if (!numberOfRounds || numberOfRounds < 1) {
     return res.sendError('validation_error', 'numberOfRounds must be at least 1.');
   }
 
+  const simId = simPairsTournamentId ? parseInt(String(simPairsTournamentId).replace('sp_', '')) : null;
+
   const result = db.prepare(`
     INSERT INTO tournaments
-      (name, venue, starts_at, timezone, tournament_type, scoring_method, movement_type,
-       boards_per_round, number_of_rounds, total_boards, confirmation_required, live_standings_visible)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (name, venue, starts_at, timezone, tournament_type, scoring_format, is_swiss,
+       scoring_method, movement_type,
+       boards_per_round, number_of_rounds, total_boards, confirmation_required, live_standings_visible,
+       sim_pairs_tournament_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     name, venue || null, startsAt || null, timezone || null,
-    tournamentType, scoringMethod || 'matchpoints', movementType || null,
+    tournamentType, fmt, isSwiss ? 1 : 0,
+    scoringMethod || 'matchpoints', movementType || null,
     boardsPerRound || 3, numberOfRounds, totalBoards || null,
     confirmationRequired !== false ? 1 : 0,
-    liveStandingsVisible !== false ? 1 : 0
+    liveStandingsVisible !== false ? 1 : 0,
+    simId
   );
 
   const id = result.lastInsertRowid;
@@ -90,7 +106,8 @@ router.patch('/:tournamentId', requireDirector, function updateTournament(req, r
 
   const fieldMap = {
     name: 'name', venue: 'venue', startsAt: 'starts_at', timezone: 'timezone',
-    scoringMethod: 'scoring_method', movementType: 'movement_type',
+    scoringMethod: 'scoring_method', scoringFormat: 'scoring_format', isSwiss: 'is_swiss',
+    movementType: 'movement_type',
     boardsPerRound: 'boards_per_round', numberOfRounds: 'number_of_rounds',
     totalBoards: 'total_boards', confirmationRequired: 'confirmation_required',
     liveStandingsVisible: 'live_standings_visible', status: 'status'
@@ -127,6 +144,47 @@ router.post('/:tournamentId/finalize', requireDirector, function finalizeTournam
   broadcast(`t_${id}`, 'tournament.updated', { tournamentId: `t_${id}`, status: 'completed' });
 
   return res.sendData({ tournamentId: `t_${id}`, status: 'completed', finalizedAt });
+});
+
+// DELETE /tournaments/:tournamentId
+router.delete('/:tournamentId', requireDirector, function deleteTournament(req, res) {
+  const db = getDb();
+  const id = parseInt(req.params.tournamentId.replace('t_', ''));
+  const row = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(id);
+  if (!row) return res.sendError('not_found', 'Tournament not found.', undefined, 404);
+
+  // Cascade delete all tournament data
+  db.transaction(() => {
+    const roundIds = db.prepare('SELECT id FROM rounds WHERE tournament_id = ?').all(id).map(r => r.id);
+    for (const rid of roundIds) {
+      const taIds = db.prepare('SELECT id FROM table_assignments WHERE round_id = ?').all(rid).map(a => a.id);
+      for (const taId of taIds) {
+        db.prepare('DELETE FROM table_seats WHERE table_assignment_id = ?').run(taId);
+      }
+      db.prepare('DELETE FROM table_assignments WHERE round_id = ?').run(rid);
+    }
+    db.prepare('DELETE FROM rounds WHERE tournament_id = ?').run(id);
+
+    const brIds = db.prepare('SELECT id FROM board_results WHERE tournament_id = ?').all(id).map(r => r.id);
+    for (const brId of brIds) {
+      db.prepare('DELETE FROM board_result_entry_mappings WHERE board_result_id = ?').run(brId);
+    }
+    db.prepare('DELETE FROM board_results WHERE tournament_id = ?').run(id);
+
+    const entryIds = db.prepare('SELECT id FROM entries WHERE tournament_id = ?').all(id).map(e => e.id);
+    for (const eid of entryIds) {
+      db.prepare('DELETE FROM entry_members WHERE entry_id = ?').run(eid);
+    }
+    db.prepare('DELETE FROM entries WHERE tournament_id = ?').run(id);
+    db.prepare('DELETE FROM sections WHERE tournament_id = ?').run(id);
+    db.prepare('DELETE FROM player_sessions WHERE tournament_id = ?').run(id);
+    db.prepare('DELETE FROM access_tokens WHERE tournament_id = ?').run(id);
+    db.prepare('DELETE FROM director_messages WHERE tournament_id = ?').run(id);
+    db.prepare('DELETE FROM audit_log WHERE tournament_id = ?').run(id);
+    db.prepare('DELETE FROM tournaments WHERE id = ?').run(id);
+  })();
+
+  return res.sendData({ tournamentId: `t_${id}`, deleted: true });
 });
 
 // POST /tournaments/:tournamentId/sections

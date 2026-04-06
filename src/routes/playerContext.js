@@ -98,7 +98,9 @@ router.get('/:tournamentId/me', requirePlayer, function getMe(req, res) {
       tournamentId: `t_${tournament.id}`,
       name: tournament.name,
       status: tournament.status,
-      tournamentType: tournament.tournament_type
+      tournamentType: tournament.tournament_type,
+      scoringFormat: tournament.scoring_format || 'duplicate',
+      isSwiss: !!tournament.is_swiss
     },
     currentAssignment
   });
@@ -251,6 +253,79 @@ router.get('/:tournamentId/players/:playerId/seat-history', function getSeatHist
   });
 
   return res.sendData(history);
+});
+
+// GET /tournaments/:tournamentId/unmatched-players
+// Returns individual entries (awaiting partner) for a pairs tournament, visible to players.
+router.get('/:tournamentId/unmatched-players', requirePlayer, function getUnmatchedPlayers(req, res) {
+  const db  = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tid);
+  if (!tournament) return res.sendError('not_found', 'Tournament not found.', undefined, 404);
+
+  const entries = db.prepare(`
+    SELECT e.id, e.display_name, em.player_id, p.full_name
+    FROM entries e
+    JOIN entry_members em ON em.entry_id = e.id AND em.member_order = 1
+    JOIN players p ON p.id = em.player_id
+    WHERE e.tournament_id = ? AND e.entry_type = 'individual' AND e.deleted_at IS NULL
+    ORDER BY e.entry_number
+  `).all(tid);
+
+  return res.sendData(entries.map(e => ({
+    entryId: `e_${e.id}`,
+    playerId: `pl_${e.player_id}`,
+    playerName: e.full_name
+  })));
+});
+
+// POST /tournaments/:tournamentId/choose-partner
+// Player selects another individual entry as their partner; merges both into a pair entry.
+router.post('/:tournamentId/choose-partner', requirePlayer, function choosePartner(req, res) {
+  const db  = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const { partnerEntryId } = req.body;
+  if (!partnerEntryId) return res.sendError('validation_error', 'partnerEntryId is required.');
+
+  // Find the calling player's own individual entry
+  const myEntry = db.prepare(`
+    SELECT e.id FROM entries e
+    JOIN entry_members em ON em.entry_id = e.id
+    WHERE e.tournament_id = ? AND e.entry_type = 'individual' AND e.deleted_at IS NULL
+      AND em.player_id = ?
+    LIMIT 1
+  `).get(tid, req.playerId);
+  if (!myEntry) return res.sendError('not_found', 'You do not have an individual entry in this tournament.');
+
+  const peid = parseInt(partnerEntryId.replace('e_', ''));
+  if (peid === myEntry.id) return res.sendError('validation_error', 'Cannot pair with yourself.');
+
+  const partnerEntry = db.prepare(
+    "SELECT * FROM entries WHERE id = ? AND tournament_id = ? AND entry_type = 'individual' AND deleted_at IS NULL"
+  ).get(peid, tid);
+  if (!partnerEntry) return res.sendError('not_found', 'Partner entry not found or already matched.');
+
+  const pm = db.prepare('SELECT player_id FROM entry_members WHERE entry_id = ? AND member_order = 1').get(peid);
+  const myName      = db.prepare('SELECT full_name FROM players WHERE id = ?').get(req.playerId);
+  const partnerName = db.prepare('SELECT full_name FROM players WHERE id = ?').get(pm.player_id);
+  const displayName = `${myName ? myName.full_name : req.playerId} / ${partnerName ? partnerName.full_name : pm.player_id}`;
+
+  const count = db.prepare('SELECT COUNT(*) as c FROM entries WHERE tournament_id = ? AND deleted_at IS NULL').get(tid).c;
+
+  const newId = db.transaction(() => {
+    const ins = db.prepare(`
+      INSERT INTO entries (tournament_id, section_id, entry_type, entry_number, display_name, registration_status, check_in_status)
+      VALUES (?, ?, 'pair', ?, ?, 'registered', 'not_checked_in')
+    `).run(tid, partnerEntry.section_id || null, count + 1, displayName);
+    const newEntryId = ins.lastInsertRowid;
+    db.prepare('INSERT INTO entry_members (entry_id, player_id, member_order, is_primary_contact) VALUES (?, ?, 1, 1)').run(newEntryId, req.playerId);
+    db.prepare('INSERT INTO entry_members (entry_id, player_id, member_order, is_primary_contact) VALUES (?, ?, 2, 0)').run(newEntryId, pm.player_id);
+    db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(myEntry.id);
+    db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(peid);
+    return newEntryId;
+  })();
+
+  return res.sendData({ entryId: `e_${newId}`, entryType: 'pair', displayName }, 201);
 });
 
 module.exports = router;

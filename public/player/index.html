@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Bridge Player</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90' fill='%23e00'>♥</text></svg>">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: system-ui, sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; }
@@ -171,6 +172,7 @@
     <div class="tab"         onclick="switchTab('chart')">Chart</div>
     <div class="tab"         onclick="switchTab('my-scores')">My Scores</div>
     <div class="tab"         onclick="switchTab('standings')">Standings</div>
+    <div class="tab"         onclick="switchTab('partner')" id="tab-btn-partner" style="display:none">Partner</div>
     <div class="tab"         onclick="switchTab('messages')">Messages <span id="director-messages-badge">0</span></div>
   </div>
 
@@ -193,6 +195,11 @@
   <!-- STANDINGS TAB -->
   <div class="tab-content" id="tab-standings">
     <div id="standings-content"><div class="empty-state">Loading standings...</div></div>
+  </div>
+
+  <!-- PARTNER TAB -->
+  <div class="tab-content" id="tab-partner">
+    <div id="partner-content"><div class="empty-state">Loading…</div></div>
   </div>
 
   <!-- MESSAGES TAB -->
@@ -269,7 +276,7 @@ async function doLogin() {
   showApp(data.data.tournament.name);
 }
 
-function showApp(tournamentName) {
+async function showApp(tournamentName) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app-screen').style.display = 'flex';
   document.getElementById('tournament-name').textContent = tournamentName || 'Bridge Tournament';
@@ -279,17 +286,34 @@ function showApp(tournamentName) {
   loadWhere();
   loadStandings();
   loadMyScores();
+  // Show Partner tab for pairs tournaments where we have an individual entry (no partner yet)
+  checkPartnerTab();
+}
+
+async function checkPartnerTab() {
+  if (!state.tournamentId) return;
+  const data = await apiFetch(`/tournaments/${state.tournamentId}/me`);
+  if (!data.data) return;
+  const t = data.data.tournament;
+  const entry = data.data.entry;
+  // Show partner tab if it's a pairs tournament and player has no pair entry yet
+  const isPairsTournament = t && t.tournamentType === 'pairs';
+  const isUnmatched = isPairsTournament && entry && entry.entryType === 'individual';
+  document.getElementById('tab-btn-partner').style.display = isUnmatched ? '' : 'none';
 }
 
 function switchTab(tab) {
-  document.querySelectorAll('.tab').forEach((el, i) => {
-    el.classList.toggle('active', ['where','chart','my-scores','standings','messages'][i] === tab);
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  const tabNames = ['where','chart','my-scores','standings','partner','messages'];
+  document.querySelectorAll('.tab').forEach(el => {
+    if (el.getAttribute('onclick') === `switchTab('${tab}')`) el.classList.add('active');
   });
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
   if (tab === 'chart')     loadChart();
   if (tab === 'standings') loadStandings();
   if (tab === 'my-scores') loadMyScores();
+  if (tab === 'partner')   loadPartnerTab();
   if (tab === 'messages') {
     renderMessages();
     document.getElementById('director-messages-badge').style.display = 'none';
@@ -428,7 +452,7 @@ function renderWhereBoards() {
         return `
           <div class="board-entry" id="brow-${bn}">
             <div class="ber-head">
-              <span class="ber-num">Board ${bn}</span>
+              <span class="ber-num">Hand ${bn}</span>
               <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
             </div>
             <div class="ber-result">
@@ -450,7 +474,7 @@ function renderWhereBoards() {
         return `
           <div class="board-entry" id="brow-${bn}">
             <div class="ber-head">
-              <span class="ber-num">Board ${bn}</span>
+              <span class="ber-num">Hand ${bn}</span>
               <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
             </div>
             <div style="font-size:.82rem;color:#666">Round not yet open.</div>
@@ -637,7 +661,7 @@ async function loadStandings() {
   if (rows.length === 0) { el.innerHTML = '<div class="empty-state">No standings available yet.</div>'; return; }
   el.innerHTML = `
     <table class="standings-table">
-      <thead><tr><th>#</th><th>Name</th><th>MPs</th><th>%</th><th>Boards</th></tr></thead>
+      <thead><tr><th>#</th><th>Name</th><th>MPs</th><th>%</th><th>Hands</th></tr></thead>
       <tbody>${rows.map(r => `
         <tr class="${r.entryId===state.entryId?'mine':''}">
           <td class="rank">${r.rank}</td><td>${r.displayName}</td>
@@ -685,7 +709,7 @@ async function loadChart() {
       const ns = t.seats.filter(s => s.seat === 'N' || s.seat === 'S');
       const ew = t.seats.filter(s => s.seat === 'E' || s.seat === 'W');
       const boardStr = t.boards.length
-        ? (t.boards.length === 1 ? `Board ${t.boards[0]}` : `Boards ${t.boards[0]}–${t.boards[t.boards.length-1]}`)
+        ? (t.boards.length === 1 ? `Hand ${t.boards[0]}` : `Hands ${t.boards[0]}–${t.boards[t.boards.length-1]}`)
         : '';
 
       const seatLine = (seats) => seats.map(s => {
@@ -704,6 +728,63 @@ async function loadChart() {
           <div class="chart-pair-row"><span class="chart-side">EW</span><span>${seatLine(ew)}</span></div>
         </div>`;
     }).join('')}`;
+}
+
+// ── Partner selection ─────────────────────────────────────────────────────────
+
+async function loadPartnerTab() {
+  const tid = state.tournamentId;
+  if (!tid) return;
+  const el = document.getElementById('partner-content');
+
+  const [meData, unmatchedData] = await Promise.all([
+    apiFetch(`/tournaments/${tid}/me`),
+    apiFetch(`/tournaments/${tid}/unmatched-players`)
+  ]);
+
+  const entry = meData.data?.entry;
+  if (!entry || entry.entryType !== 'individual') {
+    el.innerHTML = `<div class="card"><div class="empty-state">You already have a partner — ${entry ? entry.displayName : ''}.</div></div>`;
+    return;
+  }
+
+  const others = (unmatchedData.data || []).filter(p => p.playerId !== state.playerId);
+  if (others.length === 0) {
+    el.innerHTML = `<div class="card"><div class="empty-state">No other unmatched players at the moment. Wait for another player to register.</div></div>`;
+    return;
+  }
+
+  el.innerHTML = `
+    <div class="card">
+      <h3>Choose Your Partner</h3>
+      <p style="color:#aaa;font-size:.9rem;margin-bottom:16px">Select a partner from the list of unmatched players below.</p>
+      <div id="partner-msg"></div>
+      ${others.map(p => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #0f3460">
+          <span>${p.playerName}</span>
+          <button class="btn btn-sm btn-primary" onclick="choosePartner('${p.entryId}','${p.playerName.replace(/'/g,"\\'")}')">Choose</button>
+        </div>`).join('')}
+    </div>`;
+}
+
+async function choosePartner(partnerEntryId, partnerName) {
+  if (!confirm(`Pair with ${partnerName}?`)) return;
+  const tid = state.tournamentId;
+  const res = await apiFetch(`/tournaments/${tid}/choose-partner`, {
+    method: 'POST', body: JSON.stringify({ partnerEntryId })
+  });
+  const el = document.getElementById('partner-msg');
+  if (res.error) {
+    el.innerHTML = `<div class="alert alert-error">${res.error.message}</div>`;
+    return;
+  }
+  // Update local entry state
+  state.entryId = res.data.entryId;
+  saveState();
+  document.getElementById('tab-btn-partner').style.display = 'none';
+  document.getElementById('partner-content').innerHTML = `
+    <div class="card"><div class="alert alert-success">You are now paired with ${partnerName}!</div></div>`;
+  loadWhere();
 }
 
 // ── SSE ───────────────────────────────────────────────────────────────────────

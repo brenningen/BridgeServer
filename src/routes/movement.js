@@ -4,7 +4,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { requireDirector } = require('../middleware/auth');
-const { generateMitchellMovement, generateIndividualMovement, saveMovement } = require('../services/movementGenerator');
+const { generateMitchellMovement, generateIndividualMovement, generateManualMovement, saveMovement } = require('../services/movementGenerator');
 const { broadcast } = require('../realtime/events');
 
 const router = express.Router();
@@ -16,20 +16,36 @@ router.post('/:tournamentId/movement/generate', requireDirector, function genera
   const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tid);
   if (!tournament) return res.sendError('not_found', 'Tournament not found.', undefined, 404);
 
-  const { sectionId, movementType, entryIds, boardsPerRound, numberOfRounds, constraints } = req.body;
-  if (!entryIds || !Array.isArray(entryIds) || entryIds.length === 0) {
+  const { sectionId, movementType, entryIds, boardsPerRound, numberOfRounds, numberOfTables, constraints, firstRoundPairings } = req.body;
+  if (movementType !== 'manual' && (!entryIds || !Array.isArray(entryIds) || entryIds.length === 0)) {
     return res.sendError('validation_error', 'entryIds array is required.');
   }
 
   const sid = sectionId ? parseInt(sectionId.replace('s_', '')) : null;
-  const numericEntryIds = entryIds.map(id => parseInt(id.replace('e_', '')));
+  const numericEntryIds = entryIds ? entryIds.map(id => parseInt(id.replace('e_', ''))) : [];
   const bpr = boardsPerRound || tournament.boards_per_round || 3;
-  const numRounds = numberOfRounds || tournament.number_of_rounds;
+  const numRounds = numberOfRounds || tournament.number_of_rounds || 1;
+
+  let numericFirstRoundPairings = null;
+  if (firstRoundPairings && Array.isArray(firstRoundPairings)) {
+    numericFirstRoundPairings = firstRoundPairings.map(p => ({
+      ns: parseInt(p.ns.replace('e_', '')),
+      ew: parseInt(p.ew.replace('e_', ''))
+    }));
+  }
 
   let rounds;
   try {
-    if (tournament.tournament_type === 'pairs') {
-      rounds = generateMitchellMovement(tid, sid, numericEntryIds, bpr, numRounds);
+    if (movementType === 'manual') {
+      const numTables = numberOfTables || 1;
+      rounds = generateManualMovement(tid, sid, numRounds, numTables, bpr);
+      db.prepare("UPDATE tournaments SET movement_type = 'manual' WHERE id = ?").run(tid);
+    } else if (movementType === 'swiss') {
+      // Swiss/Monrad: generate Mitchell skeleton; round-by-round pairings set manually after each round
+      rounds = generateMitchellMovement(tid, sid, numericEntryIds, bpr, numRounds, numericFirstRoundPairings);
+      db.prepare("UPDATE tournaments SET movement_type = 'swiss' WHERE id = ?").run(tid);
+    } else if (tournament.tournament_type === 'pairs') {
+      rounds = generateMitchellMovement(tid, sid, numericEntryIds, bpr, numRounds, numericFirstRoundPairings);
     } else {
       rounds = generateIndividualMovement(tid, sid, numericEntryIds, bpr, numRounds, constraints || {});
     }
@@ -71,6 +87,7 @@ router.get('/:tournamentId/movement', function getMovement(req, res) {
       `).all(ta.id);
 
       return {
+        tableAssignmentId: ta.id,
         tableNumber: ta.table_number,
         boardStart: ta.board_start,
         boardEnd: ta.board_end,
@@ -121,11 +138,17 @@ router.patch('/:tournamentId/movement/tables/:tableAssignmentId/seats', requireD
   const ta = db.prepare('SELECT * FROM table_assignments WHERE id = ? AND tournament_id = ?').get(taId, tid);
   if (!ta) return res.sendError('not_found', 'Table assignment not found.', undefined, 404);
 
+  const getPlayerForEntry = db.prepare('SELECT player_id FROM entry_members WHERE entry_id = ? AND member_order = 1');
+
   const overrideSeats = db.transaction(() => {
     db.prepare('DELETE FROM table_seats WHERE table_assignment_id = ?').run(taId);
     for (const s of seats) {
-      const pid = s.playerId ? parseInt(s.playerId.replace('pl_', '')) : null;
+      let pid = s.playerId ? parseInt(s.playerId.replace('pl_', '')) : null;
       const eid = s.entryId ? parseInt(s.entryId.replace('e_', '')) : null;
+      if (!pid && eid) {
+        const playerRow = getPlayerForEntry.get(eid);
+        pid = playerRow ? playerRow.player_id : null;
+      }
       db.prepare(
         'INSERT INTO table_seats (table_assignment_id, seat, player_id, entry_id) VALUES (?, ?, ?, ?)'
       ).run(taId, s.seat, pid, eid);

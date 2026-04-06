@@ -5,13 +5,32 @@ const { getDb } = require('../db/database');
 
 // Generate a Mitchell movement for pairs tournaments.
 // entryIds: array of pair entry IDs (must be even count = number of tables * 2)
+// firstRoundPairings: optional array of { ns, ew } objects (one per table) to preset round 1 matchups
 // Returns array of rounds, each with tables and seats.
-function generateMitchellMovement(tournamentId, sectionId, entryIds, boardsPerRound, numberOfRounds) {
+function generateMitchellMovement(tournamentId, sectionId, entryIds, boardsPerRound, numberOfRounds, firstRoundPairings) {
   const numTables = Math.floor(entryIds.length / 2);
   if (numTables < 2) throw new Error('Mitchell movement requires at least 4 pairs (2 tables).');
 
-  const nsEntries = entryIds.slice(0, numTables);
-  const ewEntries = entryIds.slice(numTables);
+  let nsEntries, ewEntries;
+
+  if (firstRoundPairings && firstRoundPairings.length > 0) {
+    if (firstRoundPairings.length !== numTables) {
+      throw new Error(`firstRoundPairings must specify exactly ${numTables} pairings (one per table).`);
+    }
+    nsEntries = firstRoundPairings.map(p => p.ns);
+    ewEntries = firstRoundPairings.map(p => p.ew);
+    const allSpecified = [...nsEntries, ...ewEntries];
+    const entrySet = new Set(entryIds);
+    for (const e of allSpecified) {
+      if (!entrySet.has(e)) throw new Error(`Entry e_${e} in firstRoundPairings is not in entryIds.`);
+    }
+    if (new Set(allSpecified).size !== allSpecified.length) {
+      throw new Error('Each entry may only appear once in firstRoundPairings.');
+    }
+  } else {
+    nsEntries = entryIds.slice(0, numTables);
+    ewEntries = entryIds.slice(numTables);
+  }
 
   const rounds = [];
   for (let r = 1; r <= numberOfRounds; r++) {
@@ -84,6 +103,24 @@ function generateIndividualMovement(tournamentId, sectionId, entryIds, boardsPer
   return rounds;
 }
 
+// Generate a manual movement skeleton: rounds and tables with board assignments, no seat assignments.
+// Director fills in seats via the PATCH /movement/tables/:taId/seats endpoint.
+function generateManualMovement(tournamentId, sectionId, numRounds, numTables, bpr) {
+  if (numTables < 1) throw new Error('At least 1 table is required for manual movement.');
+  if (numRounds < 1) throw new Error('At least 1 round is required.');
+  const rounds = [];
+  for (let r = 1; r <= numRounds; r++) {
+    const tables = [];
+    for (let t = 0; t < numTables; t++) {
+      const boardStart = t * bpr + 1;
+      const boardEnd   = boardStart + bpr - 1;
+      tables.push({ tableNumber: t + 1, boardStart, boardEnd, seats: [] });
+    }
+    rounds.push({ roundNumber: r, tables });
+  }
+  return rounds;
+}
+
 // Save generated movement to database and return summary.
 function saveMovement(tournamentId, sectionId, rounds) {
   const db = getDb();
@@ -143,4 +180,4 @@ function saveMovement(tournamentId, sectionId, rounds) {
   return { roundsGenerated: rounds.length, tablesPerRound, published: false };
 }
 
-module.exports = { generateMitchellMovement, generateIndividualMovement, saveMovement };
+module.exports = { generateMitchellMovement, generateIndividualMovement, generateManualMovement, saveMovement };

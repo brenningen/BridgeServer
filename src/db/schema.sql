@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS tournaments (
   starts_at TEXT,
   timezone TEXT,
   tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual')),
+  scoring_format TEXT NOT NULL DEFAULT 'duplicate' CHECK(scoring_format IN ('duplicate','simpairs')),
+  is_swiss INTEGER NOT NULL DEFAULT 0,
   scoring_method TEXT DEFAULT 'matchpoints',
   movement_type TEXT,
   boards_per_round INTEGER NOT NULL DEFAULT 3,
@@ -169,6 +171,56 @@ CREATE TABLE IF NOT EXISTS audit_log (
   entity_id INTEGER,
   data TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- sim_tournaments (simultaneous pairs reference databases)
+CREATE TABLE IF NOT EXISTS sim_tournaments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT,
+  name TEXT NOT NULL,
+  date TEXT,
+  source_url TEXT,
+  site_name TEXT,
+  external_tournament_id TEXT,
+  total_boards INTEGER,
+  imported_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- sim_boards (hand/board data parsed from PBN file)
+CREATE TABLE IF NOT EXISTS sim_boards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sim_tournament_id INTEGER NOT NULL REFERENCES sim_tournaments(id),
+  board_number INTEGER NOT NULL,
+  dealer TEXT,
+  vulnerability TEXT,
+  deal_string TEXT,
+  hcp_north INTEGER,
+  hcp_south INTEGER,
+  hcp_east INTEGER,
+  hcp_west INTEGER,
+  makeable_contracts TEXT,
+  UNIQUE(sim_tournament_id, board_number)
+);
+
+-- sim_frequencies (overall frequency CSV data per board/score)
+CREATE TABLE IF NOT EXISTS sim_frequencies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sim_tournament_id INTEGER NOT NULL REFERENCES sim_tournaments(id),
+  board_number INTEGER NOT NULL,
+  score INTEGER NOT NULL,
+  frequency INTEGER NOT NULL,
+  fac_freq REAL,
+  ns_matchpoints REAL,
+  ew_matchpoints REAL
+);
+
+-- sim_board_commentary (text extracted from commentary PDF per board)
+CREATE TABLE IF NOT EXISTS sim_board_commentary (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sim_tournament_id INTEGER NOT NULL REFERENCES sim_tournaments(id),
+  board_number INTEGER NOT NULL,
+  commentary_text TEXT,
+  UNIQUE(sim_tournament_id, board_number)
 );
 
 -- director_tokens (simple static tokens for director auth)

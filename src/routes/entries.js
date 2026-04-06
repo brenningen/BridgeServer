@@ -45,9 +45,7 @@ router.post('/:tournamentId/entries', requireDirector, function createEntry(req,
   const { entryType, sectionId, members } = req.body;
 
   // Validate entry type matches tournament type
-  if (tournament.tournament_type === 'pairs' && entryType !== 'pair') {
-    return res.sendError('validation_error', 'Pairs tournament requires entryType "pair".');
-  }
+  // Pairs tournaments also allow individual entries (unmatched/awaiting partner)
   if (tournament.tournament_type === 'individual' && entryType !== 'individual') {
     return res.sendError('validation_error', 'Individual tournament requires entryType "individual".');
   }
@@ -56,6 +54,19 @@ router.post('/:tournamentId/entries', requireDirector, function createEntry(req,
   }
   if (entryType === 'individual' && (!members || members.length !== 1)) {
     return res.sendError('validation_error', 'Individual entries must have exactly 1 member.');
+  }
+
+  // Check no player is already in a non-deleted entry in this tournament
+  const playerIds = members.map(m => parseInt(m.playerId.replace('pl_', '')));
+  const alreadyIn = db.prepare(`
+    SELECT p.full_name FROM entry_members em
+    JOIN entries e ON e.id = em.entry_id
+    JOIN players p ON p.id = em.player_id
+    WHERE e.tournament_id = ? AND e.deleted_at IS NULL AND em.player_id IN (${playerIds.map(() => '?').join(',')})
+    LIMIT 1
+  `).get(tid, ...playerIds);
+  if (alreadyIn) {
+    return res.sendError('validation_error', `${alreadyIn.full_name} is already entered in this tournament.`);
   }
 
   const sid = sectionId ? parseInt(sectionId.replace('s_', '')) : null;
@@ -67,7 +78,6 @@ router.post('/:tournamentId/entries', requireDirector, function createEntry(req,
   const entryNumber = count + 1;
 
   // Build display name from player names
-  const playerIds = members.map(m => parseInt(m.playerId.replace('pl_', '')));
   const playerNames = playerIds.map(pid => {
     const p = db.prepare('SELECT full_name FROM players WHERE id = ?').get(pid);
     return p ? p.full_name : `Player ${pid}`;
@@ -163,6 +173,55 @@ router.delete('/:tournamentId/entries/:entryId', requireDirector, function delet
 
   db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(eid);
   return res.sendData({ entryId: `e_${eid}`, deleted: true });
+});
+
+// POST /tournaments/:tournamentId/entries/merge-pair
+// Combines two individual entries into a single pair entry and soft-deletes the originals.
+router.post('/:tournamentId/entries/merge-pair', requireDirector, function mergePair(req, res) {
+  const db = getDb();
+  const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const { entry1Id, entry2Id } = req.body;
+  if (!entry1Id || !entry2Id) return res.sendError('validation_error', 'entry1Id and entry2Id are required.');
+
+  const eid1 = parseInt(entry1Id.replace('e_', ''));
+  const eid2 = parseInt(entry2Id.replace('e_', ''));
+  if (eid1 === eid2) return res.sendError('validation_error', 'Cannot pair an entry with itself.');
+
+  const e1 = db.prepare('SELECT * FROM entries WHERE id = ? AND tournament_id = ? AND deleted_at IS NULL').get(eid1, tid);
+  const e2 = db.prepare('SELECT * FROM entries WHERE id = ? AND tournament_id = ? AND deleted_at IS NULL').get(eid2, tid);
+  if (!e1 || !e2) return res.sendError('not_found', 'One or both entries not found.');
+  if (e1.entry_type !== 'individual' || e2.entry_type !== 'individual') {
+    return res.sendError('validation_error', 'Both entries must be individual entries.');
+  }
+
+  const m1 = db.prepare('SELECT player_id FROM entry_members WHERE entry_id = ? AND member_order = 1').get(eid1);
+  const m2 = db.prepare('SELECT player_id FROM entry_members WHERE entry_id = ? AND member_order = 1').get(eid2);
+  if (!m1 || !m2) return res.sendError('validation_error', 'Could not resolve players for both entries.');
+
+  const p1 = db.prepare('SELECT full_name FROM players WHERE id = ?').get(m1.player_id);
+  const p2 = db.prepare('SELECT full_name FROM players WHERE id = ?').get(m2.player_id);
+  const displayName = `${p1 ? p1.full_name : m1.player_id} / ${p2 ? p2.full_name : m2.player_id}`;
+
+  const count = db.prepare('SELECT COUNT(*) as c FROM entries WHERE tournament_id = ? AND deleted_at IS NULL').get(tid).c;
+  const entryNumber = count + 1;
+
+  const result = db.transaction(() => {
+    const ins = db.prepare(`
+      INSERT INTO entries (tournament_id, section_id, entry_type, entry_number, display_name, registration_status, check_in_status)
+      VALUES (?, ?, 'pair', ?, ?, 'registered', 'not_checked_in')
+    `).run(tid, e1.section_id || null, entryNumber, displayName);
+    const newId = ins.lastInsertRowid;
+
+    db.prepare('INSERT INTO entry_members (entry_id, player_id, member_order, is_primary_contact) VALUES (?, ?, 1, 1)').run(newId, m1.player_id);
+    db.prepare('INSERT INTO entry_members (entry_id, player_id, member_order, is_primary_contact) VALUES (?, ?, 2, 0)').run(newId, m2.player_id);
+
+    db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(eid1);
+    db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(eid2);
+
+    return newId;
+  })();
+
+  return res.sendData({ entryId: `e_${result}`, entryType: 'pair', displayName, entryNumber }, 201);
 });
 
 // GET /tournaments/:tournamentId/entries/:entryId/members
