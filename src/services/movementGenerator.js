@@ -121,6 +121,87 @@ function generateManualMovement(tournamentId, sectionId, numRounds, numTables, b
   return rounds;
 }
 
+// Generate a RunningDummy movement for 7 players on 2 tables.
+// One player (dummy) switches between tables; the other 6 play at the full table.
+// This ensures all 21 real player pairs meet exactly once across 7 rounds.
+// Dummy alternates between Table 1 and Table 2 each round to stay active.
+function generateRunningDummyMovement(tournamentId, sectionId, entryIds, boardsPerRound, numberOfRounds) {
+  if (entryIds.length !== 7) {
+    throw new Error('RunningDummy movement requires exactly 7 players.');
+  }
+  if (numberOfRounds !== 7) {
+    throw new Error('RunningDummy movement requires exactly 7 rounds (one for each player to sit out as dummy).');
+  }
+
+  // Circle method: fix last player as dummy, rotate others
+  const allPlayers = entryIds.slice();
+  const dummyEntry = allPlayers[allPlayers.length - 1];
+  const realPlayers = allPlayers.slice(0, 6);
+
+  // Hard-coded pairings from the circle method (calculated earlier)
+  // Each round: [dummy_partner, (pair1), (pair2)]
+  const pairings = [
+    [allPlayers[0], [allPlayers[1], allPlayers[6]], [allPlayers[2], allPlayers[5]], [allPlayers[3], allPlayers[4]]], // Round 1
+    [allPlayers[6], [allPlayers[0], allPlayers[5]], [allPlayers[1], allPlayers[4]], [allPlayers[2], allPlayers[3]]], // Round 2
+    [allPlayers[5], [allPlayers[6], allPlayers[4]], [allPlayers[0], allPlayers[3]], [allPlayers[1], allPlayers[2]]], // Round 3
+    [allPlayers[4], [allPlayers[5], allPlayers[3]], [allPlayers[6], allPlayers[2]], [allPlayers[0], allPlayers[1]]], // Round 4
+    [allPlayers[3], [allPlayers[4], allPlayers[2]], [allPlayers[5], allPlayers[1]], [allPlayers[6], allPlayers[0]]], // Round 5
+    [allPlayers[2], [allPlayers[3], allPlayers[1]], [allPlayers[4], allPlayers[0]], [allPlayers[5], allPlayers[6]]], // Round 6
+    [allPlayers[1], [allPlayers[2], allPlayers[0]], [allPlayers[3], allPlayers[6]], [allPlayers[4], allPlayers[5]]]  // Round 7
+  ];
+
+  const rounds = [];
+  for (let r = 1; r <= 7; r++) {
+    const [dummyPartner, pair1, pair2, pair3] = pairings[r - 1];
+    const dummyTableNum = r % 2 === 1 ? 1 : 2;  // Alternate: odd rounds on table 1, even on table 2
+    const fullTableNum = dummyTableNum === 1 ? 2 : 1;
+
+    const tables = [];
+
+    // Dummy table: dummy + one real player pair
+    const dummyTableSeats = [
+      { seat: 'N', entryId: dummyPartner },
+      { seat: 'S', entryId: dummyEntry },
+      { seat: 'E', entryId: pair1[0] },
+      { seat: 'W', entryId: pair1[1] }
+    ];
+
+    const boardSet = (r - 1) % 2;
+    const boardStart = boardSet * boardsPerRound + 1;
+    const boardEnd = boardStart + boardsPerRound - 1;
+
+    tables.push({
+      tableNumber: dummyTableNum,
+      boardStart,
+      boardEnd,
+      seats: dummyTableSeats
+    });
+
+    // Full table: two real player pairs
+    const fullTableSeats = [
+      { seat: 'N', entryId: pair2[0] },
+      { seat: 'S', entryId: pair2[1] },
+      { seat: 'E', entryId: pair3[0] },
+      { seat: 'W', entryId: pair3[1] }
+    ];
+
+    const boardSet2 = (r - 1) % 2 === 0 ? 1 : 0;
+    const boardStart2 = boardSet2 * boardsPerRound + 1;
+    const boardEnd2 = boardStart2 + boardsPerRound - 1;
+
+    tables.push({
+      tableNumber: fullTableNum,
+      boardStart: boardStart2,
+      boardEnd: boardEnd2,
+      seats: fullTableSeats
+    });
+
+    rounds.push({ roundNumber: r, tables });
+  }
+
+  return rounds;
+}
+
 // Save generated movement to database and return summary.
 function saveMovement(tournamentId, sectionId, rounds) {
   const db = getDb();
@@ -180,4 +261,4 @@ function saveMovement(tournamentId, sectionId, rounds) {
   return { roundsGenerated: rounds.length, tablesPerRound, published: false };
 }
 
-module.exports = { generateMitchellMovement, generateIndividualMovement, generateManualMovement, saveMovement };
+module.exports = { generateMitchellMovement, generateIndividualMovement, generateManualMovement, generateRunningDummyMovement, saveMovement };

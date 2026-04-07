@@ -40,8 +40,8 @@ router.post('/', requireDirector, function createTournament(req, res) {
   } = req.body;
 
   if (!name) return res.sendError('validation_error', 'name is required.');
-  if (!tournamentType || !['pairs', 'individual'].includes(tournamentType)) {
-    return res.sendError('validation_error', 'tournamentType must be "pairs" or "individual".');
+  if (!tournamentType || !['pairs', 'individual', 'running-dummy'].includes(tournamentType)) {
+    return res.sendError('validation_error', 'tournamentType must be "pairs", "individual", or "running-dummy".');
   }
   const fmt = scoringFormat || 'duplicate';
   if (!['duplicate', 'simpairs'].includes(fmt)) {

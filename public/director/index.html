@@ -188,6 +188,7 @@
     <select class="tournament-select" id="tournament-select" onchange="selectTournament(this.value)">
       <option value="">— Select Tournament —</option>
     </select>
+    <button class="btn btn-secondary btn-sm" onclick="logout()" style="margin-left:auto">Logout</button>
   </div>
 
   <div class="nav" id="main-nav">
@@ -222,6 +223,7 @@
             <select id="t-type" onchange="onTournamentTypeChange()">
               <option value="pairs">Pairs</option>
               <option value="individual">Individual</option>
+              <option value="running-dummy">Running Dummy (7 players)</option>
             </select>
           </div>
           <div class="form-group">
@@ -374,14 +376,20 @@
         <div class="card">
           <h3>Generate Movement</h3>
           <div id="movement-msg"></div>
-          <div class="form-group">
-            <label>Movement Type</label>
-            <select id="movement-type" onchange="onMovementTypeChange()">
-              <option value="mitchell">Mitchell (Pairs)</option>
-              <option value="swiss">Swiss / Monrad (Pairs)</option>
-              <option value="individual">Individual</option>
-              <option value="manual">Manual</option>
-            </select>
+          <div id="movement-type-selector">
+            <div class="form-group">
+              <label>Movement Type</label>
+              <select id="movement-type" onchange="onMovementTypeChange()">
+                <option value="mitchell">Mitchell (Pairs)</option>
+                <option value="swiss">Swiss / Monrad (Pairs)</option>
+                <option value="individual">Individual</option>
+                <option value="manual">Manual</option>
+              </select>
+            </div>
+          </div>
+          <div id="running-dummy-info" style="display:none;padding:12px;background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;margin-bottom:12px;font-size:.85rem;color:#586069">
+            <b style="color:#1f6feb">Running Dummy Tournament</b><br>
+            Movement is <b>auto-generated as play progresses</b>. When players enter bids on one table, the system suggests the next round's setup.
           </div>
           <div id="manual-mvmt-controls" style="display:none">
             <div class="two-col">
@@ -409,10 +417,14 @@
             <div style="font-size:.78rem;color:#8b949e;margin-bottom:6px">Select a movement configuration:</div>
             <div class="sugg-wrap" id="sp-mvmt-sugg-rows"></div>
           </div>
-          <p style="font-size:.85rem;color:#8b949e;margin-bottom:8px">Uses all checked-in entries automatically.</p>
-          <div class="round-controls">
+          <p id="movement-help-text" style="font-size:.85rem;color:#8b949e;margin-bottom:8px">Uses all checked-in entries automatically.</p>
+          <div id="movement-buttons" class="round-controls">
             <button class="btn btn-primary" onclick="generateMovement()">Generate Movement</button>
             <button class="btn btn-secondary" onclick="publishMovement()">Publish to Players</button>
+          </div>
+          <div id="running-dummy-buttons" style="display:none" class="round-controls">
+            <button class="btn btn-primary" onclick="generateRunningDummyMovement()">Pre-generate 7 Rounds (Optional)</button>
+            <p style="font-size:.8rem;color:#8b949e;margin:8px 0 0">Not required — rounds generate automatically when play begins.</p>
           </div>
         </div>
 
@@ -464,6 +476,12 @@
             <h3>Disputes</h3>
             <div id="disputes-list"><div class="empty">Loading...</div></div>
           </div>
+        </div>
+
+        <div class="card" id="movement-suggestions-card" style="display:none">
+          <h3>Movement Suggestions</h3>
+          <p style="font-size:.85rem;color:#8b949e;margin-bottom:12px">For RunningDummy: dynamic suggestions based on current standings and pairings.</p>
+          <div id="movement-suggestions-content"><div class="empty">No suggestions available yet.</div></div>
         </div>
 
         <div class="card">
@@ -720,6 +738,16 @@ function showApp() {
   loadPlayers();
 }
 
+function logout() {
+  dirToken = null;
+  localStorage.removeItem('bridge_dir_token');
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('app-screen').style.display = 'none';
+  document.getElementById('login-token').value = '';
+  document.getElementById('login-err').innerHTML = '';
+  currentTournamentId = null;
+}
+
 async function deleteTournament(tid, name) {
   if (!confirm(`Delete "${name}" and ALL its data? This cannot be undone.`)) return;
   const res = await dirFetch(`/tournaments/${tid}`, { method: 'DELETE' });
@@ -795,17 +823,26 @@ async function createTournament() {
 
   const tournamentType = document.getElementById('t-type').value;
   const scoringFormat  = document.getElementById('t-format').value;
-  let numberOfRounds, boardsPerRound, totalBoards;
+  let numberOfRounds, boardsPerRound, totalBoards, simPairsTournamentId, movementTypeOverride;
 
-  if (scoringFormat === 'simpairs') {
+  if (tournamentType === 'running-dummy') {
+    numberOfRounds = 7;
+    boardsPerRound = parseInt(document.getElementById('t-bpr').value) || 3;
+    // RunningDummy can use duplicate or simpairs
+    if (scoringFormat === 'simpairs') {
+      const spId = document.getElementById('t-simpairs-id').value;
+      if (!spId) { showAlert('create-tournament-msg', 'Select a SimPairs tournament for SimPairs scoring.', 'error'); return; }
+      simPairsTournamentId = spId;
+    }
+  } else if (scoringFormat === 'simpairs') {
     const spId = document.getElementById('t-simpairs-id').value;
     if (!spId) { showAlert('create-tournament-msg', 'Select a SimPairs tournament.', 'error'); return; }
     if (!spCreateSelectedBpr) { showAlert('create-tournament-msg', 'Select a movement configuration from the suggestions.', 'error'); return; }
     numberOfRounds = spCreateSelectedRounds;
     boardsPerRound = spCreateSelectedBpr;
     totalBoards    = spCreateSelectedTotal;
-    var movementTypeOverride = tournamentType === 'individual' ? 'individual' : 'mitchell';
-    var simPairsTournamentId = spId;
+    movementTypeOverride = tournamentType === 'individual' ? 'individual' : 'mitchell';
+    simPairsTournamentId = spId;
   } else {
     numberOfRounds = parseInt(document.getElementById('t-rounds').value);
     boardsPerRound = parseInt(document.getElementById('t-bpr').value);
@@ -824,6 +861,7 @@ async function createTournament() {
   };
   if (simPairsTournamentId) body.simPairsTournamentId = simPairsTournamentId;
   if (movementTypeOverride) body.movementType = movementTypeOverride;
+  if (tournamentType === 'running-dummy') body.movementType = 'running-dummy';
 
   const res = await dirFetch('/tournaments', { method: 'POST', body: JSON.stringify(body) });
   if (res.error) { showAlert('create-tournament-msg', res.error.message, 'error'); return; }
@@ -964,6 +1002,23 @@ async function updateSpMvmtHelper() {
     document.getElementById('manual-assign-card').style.display = 'none';
     return;
   }
+  // If this is RunningDummy, hide all these controls
+  if (t.tournamentType === 'running-dummy') {
+    document.getElementById('movement-type-selector').style.display = 'none';
+    document.getElementById('running-dummy-info').style.display = '';
+    document.getElementById('movement-buttons').style.display = 'none';
+    document.getElementById('running-dummy-buttons').style.display = '';
+    document.getElementById('manual-mvmt-controls').style.display = 'none';
+    document.getElementById('sp-mvmt-planner').style.display = 'none';
+    document.getElementById('manual-assign-card').style.display = 'none';
+    return;
+  }
+  // Show standard controls for non-RunningDummy
+  document.getElementById('movement-type-selector').style.display = '';
+  document.getElementById('running-dummy-info').style.display = 'none';
+  document.getElementById('movement-buttons').style.display = '';
+  document.getElementById('running-dummy-buttons').style.display = 'none';
+  
   // If this tournament already has a manual movement, show the assignment UI
   if (t.movementType === 'manual') {
     document.getElementById('movement-type').value = 'manual';
@@ -1275,6 +1330,14 @@ async function generateMovement() {
   const entryIds = entries.map(e => e.entryId);
   const tournamentData = await dirFetch(`/tournaments/${tid}`);
   const t = tournamentData.data;
+  
+  // For RunningDummy: require exactly 7 entries
+  if (t.tournamentType === 'running-dummy') {
+    // This should not be called for RunningDummy; show the optional pre-generation button
+    showAlert('movement-msg', 'For RunningDummy, use the optional pre-generation button below to create all 7 rounds upfront, or let the system auto-generate them as play progresses.', 'info');
+    return;
+  }
+  
   // For SimPairs use the movement type stored on the tournament; otherwise use the UI selector
   const movementType = t.scoringFormat === 'simpairs'
     ? (t.movementType || 'mitchell')
@@ -1310,6 +1373,31 @@ async function generateMovement() {
   if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
 
   showAlert('movement-msg', `Movement generated: ${res.data.roundsGenerated} rounds, ${res.data.tablesPerRound} tables, ${boardsPerRound} hands/round.`, 'success');
+}
+
+async function generateRunningDummyMovement() {
+  const tid = currentTournamentId;
+  if (!tid) return;
+
+  // Get all checked-in entries
+  const entriesData = await dirFetch(`/tournaments/${tid}/entries?checkInStatus=checked_in`);
+  const entries = entriesData.data || [];
+  if (entries.length === 0) { showAlert('movement-msg', 'No checked-in entries found.', 'error'); return; }
+
+  const entryIds = entries.map(e => e.entryId);
+  if (entryIds.length !== 7) {
+    showAlert('movement-msg', `RunningDummy requires exactly 7 entries. You have ${entryIds.length}.`, 'error');
+    return;
+  }
+
+  const tournamentData = await dirFetch(`/tournaments/${tid}`);
+  const t = tournamentData.data;
+  
+  const body = { movementType: 'running-dummy', entryIds, boardsPerRound: t.boardsPerRound || 3, numberOfRounds: 7 };
+  const res = await dirFetch(`/tournaments/${tid}/movement/generate`, { method: 'POST', body: JSON.stringify(body) });
+  if (res.error) { showAlert('movement-msg', res.error.message, 'error'); return; }
+  showAlert('movement-msg', `RunningDummy movement pre-generated: 7 rounds with 2 tables, ${t.boardsPerRound || 3} hands/round.`, 'success');
+  loadDashboard();
 }
 
 async function publishMovement() {
@@ -1478,10 +1566,11 @@ async function loadDashboard() {
   const tid = currentTournamentId;
   if (!tid) return;
 
-  const [dashData, missingData, disputeData] = await Promise.all([
+  const [dashData, missingData, disputeData, tournamentData] = await Promise.all([
     dirFetch(`/tournaments/${tid}/director/dashboard`),
     dirFetch(`/tournaments/${tid}/director/missing-scores`),
-    dirFetch(`/tournaments/${tid}/director/disputes`)
+    dirFetch(`/tournaments/${tid}/director/disputes`),
+    dirFetch(`/tournaments/${tid}`)
   ]);
 
   if (dashData.data) {
@@ -1509,6 +1598,37 @@ async function loadDashboard() {
         <p style="font-size:.8rem;color:#8b949e;margin-top:4px">${d.disputeReason || 'No reason given'}</p>
         <button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="overrideResult('${d.boardResultId}')">Override</button>
       </div>`).join('');
+
+  // Load RunningDummy movement suggestions if applicable
+  if (tournamentData.data && tournamentData.data.tournamentType === 'running-dummy') {
+    const currentRound = dashData.data?.currentRound || 1;
+    const suggData = await dirFetch(`/tournaments/${tid}/movement/suggest?currentRound=${currentRound}`);
+    const card = document.getElementById('movement-suggestions-card');
+    if (card) {
+      card.style.display = '';
+      const sugg = suggData.data || {};
+      if (sugg.suggestions && sugg.suggestions.length > 0) {
+        const suggHtml = sugg.suggestions.map(s => `
+          <div style="padding:8px;border-left:3px solid ${s.severity === 'high' ? '#ff6b6b' : '#ffa500'};margin-bottom:8px;background:#f6f8fa">
+            <b>${s.type === 'shuffle-recommendation' ? '🔄 Shuffle Recommended' : '📊 Score Balancing'}</b>
+            <p style="margin:4px 0 0;font-size:.85rem">${s.message}</p>
+          </div>
+        `).join('');
+        document.getElementById('movement-suggestions-content').innerHTML = `
+          <div style="margin-bottom:12px">${suggHtml}</div>
+          <div style="font-size:.8rem;color:#586069;line-height:1.5">
+            <b>Pairing Balance:</b><br>
+            Avg: ${sugg.pairingMetrics?.avgPairingsPerPlayer?.toFixed(1)}, Range: ${sugg.pairingMetrics?.minPairings}-${sugg.pairingMetrics?.maxPairings}
+          </div>
+        `;
+      } else {
+        document.getElementById('movement-suggestions-content').innerHTML = 
+          '<div class="empty">No shuffles recommended. Pairing balance is good.</div>';
+      }
+    }
+  } else {
+    document.getElementById('movement-suggestions-card').style.display = 'none';
+  }
 }
 
 async function overrideResult(brId) {

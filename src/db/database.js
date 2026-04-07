@@ -125,15 +125,15 @@ function openDatabase() {
   }
 
   // Rebuild tournaments table to:
-  //   1. Replace tournament_type CHECK that includes 'simpairs' with ('pairs','individual')
+  //   1. Replace tournament_type CHECK to include 'running-dummy'
   //   2. Add scoring_format and is_swiss columns
   //   3. Migrate old tournament_type='simpairs' rows to tournament_type='pairs', scoring_format='simpairs'
   const tDef = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='tournaments'").get();
   // Needs rebuild if scoring_format or is_swiss columns are missing,
-  // OR if tournament_type's CHECK constraint still includes 'simpairs'
+  // OR if tournament_type's CHECK constraint is missing 'running-dummy'
   const hasNewCols = tDef && tDef.sql.includes('scoring_format') && tDef.sql.includes('is_swiss');
-  const tournamentTypeStillHasSimpairs = tDef && /tournament_type[^)]+simpairs/.test(tDef.sql);
-  const needsRebuild = !hasNewCols || tournamentTypeStillHasSimpairs;
+  const hasRunningDummy = tDef && tDef.sql.includes('running-dummy');
+  const needsRebuild = !hasNewCols || !hasRunningDummy;
   if (needsRebuild) {
     db.pragma('foreign_keys = OFF');
     db.pragma('legacy_alter_table = ON');
@@ -146,7 +146,7 @@ function openDatabase() {
           venue TEXT,
           starts_at TEXT,
           timezone TEXT,
-          tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual')),
+          tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual','running-dummy')),
           scoring_format TEXT NOT NULL DEFAULT 'duplicate' CHECK(scoring_format IN ('duplicate','simpairs')),
           is_swiss INTEGER NOT NULL DEFAULT 0,
           scoring_method TEXT DEFAULT 'matchpoints',

@@ -5,6 +5,7 @@ const express = require('express');
 const { getDb } = require('../db/database');
 const { requireDirector } = require('../middleware/auth');
 const { broadcast } = require('../realtime/events');
+const { generateRunningDummyMovement, saveMovement } = require('../services/movementGenerator');
 
 const router = express.Router();
 
@@ -44,13 +45,46 @@ router.post('/:tournamentId/rounds/:roundNumber/open', requireDirector, function
   const rn = parseInt(req.params.roundNumber);
   const { timerDurationSeconds } = req.body;
 
-  const row = db.prepare('SELECT * FROM rounds WHERE tournament_id = ? AND round_number = ?').get(tid, rn);
+  let row = db.prepare('SELECT * FROM rounds WHERE tournament_id = ? AND round_number = ?').get(tid, rn);
+  
+  // If no round found, check if we should auto-generate for RunningDummy
   if (!row) {
-    const anyRound = db.prepare('SELECT id FROM rounds WHERE tournament_id = ? LIMIT 1').get(tid);
-    const msg = anyRound
-      ? `Round ${rn} not found.`
-      : 'No rounds exist yet. Please click "Generate Movement" before opening a round.';
-    return res.sendError('not_found', msg, undefined, 404);
+    const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tid);
+    if (!tournament) {
+      return res.sendError('not_found', 'Tournament not found.', undefined, 404);
+    }
+
+    // For RunningDummy, auto-generate all 7 rounds if trying to open round 1 and no rounds exist
+    if (tournament.tournament_type === 'running-dummy' && rn === 1) {
+      const anyRound = db.prepare('SELECT id FROM rounds WHERE tournament_id = ? LIMIT 1').get(tid);
+      if (!anyRound) {
+        // Auto-generate all 7 rounds
+        try {
+          const entries = db.prepare('SELECT id FROM entries WHERE tournament_id = ? AND check_in_status = ?').all(tid, 'checked_in');
+          if (entries.length !== 7) {
+            return res.sendError('validation_error', `RunningDummy requires exactly 7 checked-in entries. Found ${entries.length}.`, undefined, 400);
+          }
+          const entryIds = entries.map(e => e.id);
+          const bpr = tournament.boards_per_round || 3;
+          const rounds = generateRunningDummyMovement(tid, null, entryIds, bpr, 7);
+          saveMovement(tid, null, rounds);
+          // Now fetch the round again
+          row = db.prepare('SELECT * FROM rounds WHERE tournament_id = ? AND round_number = ?').get(tid, rn);
+        } catch (err) {
+          return res.sendError('validation_error', `Failed to auto-generate movement: ${err.message}`, undefined, 400);
+        }
+      } else {
+        // Rounds exist but the specific round wasn't found
+        return res.sendError('not_found', `Round ${rn} not found.`, undefined, 404);
+      }
+    } else {
+      // Not RunningDummy or not round 1
+      const anyRound = db.prepare('SELECT id FROM rounds WHERE tournament_id = ? LIMIT 1').get(tid);
+      const msg = anyRound
+        ? `Round ${rn} not found.`
+        : 'No rounds exist yet. Please click "Generate Movement" before opening a round.';
+      return res.sendError('not_found', msg, undefined, 404);
+    }
   }
 
   const now = new Date().toISOString();

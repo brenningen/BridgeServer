@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS tournaments (
   venue TEXT,
   starts_at TEXT,
   timezone TEXT,
-  tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual')),
+  tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual','running-dummy')),
   scoring_format TEXT NOT NULL DEFAULT 'duplicate' CHECK(scoring_format IN ('duplicate','simpairs')),
   is_swiss INTEGER NOT NULL DEFAULT 0,
   scoring_method TEXT DEFAULT 'matchpoints',

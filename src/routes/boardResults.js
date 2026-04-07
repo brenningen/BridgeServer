@@ -83,8 +83,41 @@ router.post('/:tournamentId/board-results', requireAuth, function enterBoardResu
     declarerDirection, trickDelta, passedOut
   } = req.body;
 
-  if (!roundNumber || !tableNumber || !boardNumber) {
-    return res.sendError('validation_error', 'roundNumber, tableNumber, and boardNumber are required.');
+  if (!boardNumber) {
+    return res.sendError('validation_error', 'boardNumber is required.');
+  }
+
+  const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tid);
+  if (!tournament) {
+    return res.sendError('not_found', 'Tournament not found.', undefined, 404);
+  }
+
+  let resolvedRoundNumber = roundNumber;
+  let resolvedTableNumber = tableNumber;
+
+  // For RunningDummy: if round/table not provided, find them by boardNumber
+  if (tournament.tournament_type === 'running-dummy' && (!roundNumber || !tableNumber)) {
+    if (!req.playerId) {
+      return res.sendError('validation_error', 'For flexible board entry, you must be a player (not director).', undefined, 400);
+    }
+    // Find which round/table has this boardNumber that the player is seated at
+    const boardAssignment = db.prepare(`
+      SELECT DISTINCT r.round_number, ta.table_number
+      FROM table_assignments ta
+      JOIN rounds r ON r.id = ta.round_id
+      JOIN table_seats ts ON ts.table_assignment_id = ta.id
+      WHERE ta.tournament_id = ? AND ta.board_start <= ? AND ta.board_end >= ?
+        AND ts.player_id = ?
+      LIMIT 1
+    `).get(tid, boardNumber, boardNumber, req.playerId);
+
+    if (!boardAssignment) {
+      return res.sendError('forbidden', `You were not seated for board ${boardNumber}.`, { boardNumber }, 403);
+    }
+    resolvedRoundNumber = boardAssignment.round_number;
+    resolvedTableNumber = boardAssignment.table_number;
+  } else if (!roundNumber || !tableNumber) {
+    return res.sendError('validation_error', 'For non-RunningDummy tournaments, roundNumber and tableNumber are required.');
   }
 
   // If player is submitting, verify they are seated at this table in this round
@@ -94,9 +127,9 @@ router.post('/:tournamentId/board-results', requireAuth, function enterBoardResu
       JOIN table_assignments ta ON ta.id = ts.table_assignment_id
       JOIN rounds r ON r.id = ta.round_id
       WHERE ts.player_id = ? AND ta.tournament_id = ? AND r.round_number = ? AND ta.table_number = ?
-    `).get(req.playerId, tid, roundNumber, tableNumber);
+    `).get(req.playerId, tid, resolvedRoundNumber, resolvedTableNumber);
     if (!seatCheck) {
-      return res.sendError('forbidden', 'You are not seated at this table in this round.', { roundNumber, tableNumber }, 403);
+      return res.sendError('forbidden', 'You are not seated at this table in this round.', { roundNumber: resolvedRoundNumber, tableNumber: resolvedTableNumber }, 403);
     }
   }
 
@@ -110,7 +143,6 @@ router.post('/:tournamentId/board-results', requireAuth, function enterBoardResu
   }
 
   const enteredBy = req.playerId || null;
-  const tournament = db.prepare('SELECT confirmation_required FROM tournaments WHERE id = ?').get(tid);
   const needsConfirmation = tournament && tournament.confirmation_required;
   // Passed-out boards are always auto-confirmed (no contract to dispute)
   const initialStatus = (isPassedOut || req.isDirector || !needsConfirmation) ? 'confirmed' : 'pending_confirmation';
@@ -123,7 +155,7 @@ router.post('/:tournamentId/board-results', requireAuth, function enterBoardResu
          trick_delta, calculated_raw_score, score_direction, status, entered_by_player_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      tid, roundNumber, tableNumber, boardNumber,
+      tid, resolvedRoundNumber, resolvedTableNumber, boardNumber,
       isPassedOut ? null : (contractLevel || null),
       isPassedOut ? 'P' : (contractStrain || null),
       doubled,
@@ -134,7 +166,7 @@ router.post('/:tournamentId/board-results', requireAuth, function enterBoardResu
     );
 
     const brId = result.lastInsertRowid;
-    const mappings = createEntryMappings(db, brId, tid, roundNumber, tableNumber);
+    const mappings = createEntryMappings(db, brId, tid, resolvedRoundNumber, resolvedTableNumber);
 
     return { brId, mappings };
   });
@@ -144,10 +176,10 @@ router.post('/:tournamentId/board-results', requireAuth, function enterBoardResu
   // Recalculate standings if confirmed immediately
   if (initialStatus === 'confirmed') {
     try { recalculateStandings(tid); } catch (e) { /* non-fatal */ }
-    broadcast(`t_${tid}`, 'standings.updated', { roundNumber, isProvisional: true });
+    broadcast(`t_${tid}`, 'standings.updated', { roundNumber: resolvedRoundNumber, isProvisional: true });
   }
 
-  broadcast(`t_${tid}`, 'board_result.entered', { tournamentId: `t_${tid}`, roundNumber, tableNumber, boardNumber });
+  broadcast(`t_${tid}`, 'board_result.entered', { tournamentId: `t_${tid}`, roundNumber: resolvedRoundNumber, tableNumber: resolvedTableNumber, boardNumber });
 
   const eventType = initialStatus === 'pending_confirmation' ? 'board_result.confirmation_requested' : 'board_result.confirmed';
   broadcast(`t_${tid}`, eventType, { boardResultId: `br_${brId}`, roundNumber, tableNumber, boardNumber });
@@ -242,8 +274,12 @@ router.patch('/:tournamentId/board-results/:boardResultId', requireAuth, functio
   const row = db.prepare('SELECT * FROM board_results WHERE id = ? AND tournament_id = ?').get(brid, tid);
   if (!row) return res.sendError('not_found', 'Board result not found.', undefined, 404);
 
-  if (!req.isDirector && row.status !== 'pending_confirmation') {
-    return res.sendError('forbidden', 'Only pending_confirmation results can be edited by players.', undefined, 403);
+  if (!req.isDirector) {
+    const canEdit = row.status === 'pending_confirmation' ||
+      (row.entered_by_player_id === req.playerId && row.trick_delta === null && req.body.trickDelta !== undefined);
+    if (!canEdit) {
+      return res.sendError('forbidden', 'You can only edit pending results or add tricks to your own entries.', undefined, 403);
+    }
   }
 
   const fieldMap = {
