@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bridge Player</title>
+  <title>Seating</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90' fill='%23e00'>♥</text></svg>">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -30,6 +30,10 @@
     .card h3 { font-size: 1rem; margin-bottom: 12px; color: #e0e0e0; }
     .big-number { font-size: 3rem; font-weight: 700; color: #e94560; text-align: center; }
     .label { font-size: .75rem; color: #aaa; text-align: center; margin-bottom: 8px; }
+    .current-round-card { border: 2px solid #e94560; box-shadow: 0 0 0 3px rgba(233, 69, 96, .14); padding: 20px; }
+    .current-round-title { color: #e94560; font-size: 1.35rem; font-weight: 800; text-align: center; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 12px; }
+    .current-round-number { font-size: 2.4rem; line-height: 1; font-weight: 800; color: #fff; text-align: center; margin-bottom: 14px; }
+    .current-round-status { display: block; width: fit-content; margin: 0 auto 14px; padding: 4px 10px; border-radius: 999px; background: rgba(39, 174, 96, .2); color: #2ecc71; font-size: .72rem; font-weight: 800; text-transform: uppercase; }
     .info-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #0f3460; font-size: .9rem; }
     .info-row:last-child { border-bottom: none; }
     .info-row .key { color: #aaa; }
@@ -100,7 +104,16 @@
     .btn-suit:hover { border-color: #e94560; }
     .btn-suit.active { background: #e94560; border-color: #e94560; color: #fff !important; }
 
-    /* Generic compact toggle buttons */
+    /* Level buttons */
+    .btn-level {
+      width: 28px; height: 28px; border-radius: 4px;
+      border: 1px solid #d0d7de; background: #fff;
+      color: #000; font-size: .85rem; font-weight: bold;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: background .12s, color .12s;
+    }
+    .btn-level:hover { background: #f3f4f6; }
+    .btn-level.active { background: #0969da; color: #fff; }
     .btn-tog {
       height: 34px; min-width: 28px; padding: 0 8px;
       border-radius: 6px; border: 1px solid #0f3460;
@@ -117,6 +130,10 @@
 
     .ber-msg { margin-top: 8px; font-size: .85rem; }
     .ber-result { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .9rem; }
+    .ber-controls { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+    .ber-hand-label { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 0 0 120px; min-width: 120px; color: #eee; }
+    .ber-hand-label .hand-num { font-weight: 700; color: #e94560; }
+    .ber-hand-label .vul-badge { font-size: .72rem; padding: 3px 8px; }
 
     /* divider between groups of controls */
     .ber-sep { width: 1px; height: 22px; background: #5a7aa0; align-self: center; }
@@ -168,7 +185,7 @@
   </div>
 
   <div class="tabs">
-    <div class="tab active"  onclick="switchTab('where')">Where to go</div>
+    <div class="tab active"  onclick="switchTab('where')">Seating</div>
     <div class="tab"         onclick="switchTab('chart')">Chart</div>
     <div class="tab"         onclick="switchTab('my-scores')">My Scores</div>
     <div class="tab"         onclick="switchTab('standings')">Standings</div>
@@ -216,7 +233,8 @@ let state = {
   currentRound: null, currentTable: null,
   currentBoards: [], currentRoundStatus: null,
   compassGroup: null, myScores: [], tournamentType: null,
-  totalBoards: null
+  totalBoards: null, availablePlayers: [], nextRoundNumber: null, currentRoundNumber: null,
+  numberOfTables: 1, currentTables: []
 };
 
 // Per-board button selections (suit, doubled, declarer)
@@ -244,7 +262,8 @@ function doLogout() {
     currentRound: null, currentTable: null,
     currentBoards: [], currentRoundStatus: null,
     compassGroup: null, myScores: [], tournamentType: null,
-    totalBoards: null
+    totalBoards: null, availablePlayers: [], nextRoundNumber: null, currentRoundNumber: null,
+    numberOfTables: 1, currentTables: []
   });
   saveState();
   document.getElementById('app-screen').style.display  = 'none';
@@ -325,6 +344,36 @@ function switchTab(tab) {
   }
 }
 
+function isEditingPlayerForm() {
+  const active = document.activeElement;
+  if (!active || !active.matches('input, select, textarea')) return false;
+  return !!active.closest('#where-assignment, #where-boards, #my-scores-content');
+}
+
+// The table chosen in the hand form (simple tournaments can have several tables playing the same hands)
+function simpleTable() {
+  return parseInt(document.getElementById('hand-assignment-table')?.value) ||
+    parseInt(handDraft?.table) || state.scoringTable || state.currentTable || 1;
+}
+
+// A result for this hand, at this table when one is given
+function findResult(hand, table = null) {
+  return (state.myScores || []).find(r => Number(r.boardNumber) === Number(hand) &&
+    (table === null || Number(r.tableNumber) === Number(table)));
+}
+
+function lowestRemainingHand(table = null) {
+  const completed = new Set((state.myScores || [])
+    .filter(result => ['confirmed', 'adjusted'].includes(result.status))
+    .filter(result => table === null || Number(result.tableNumber) === Number(table))
+    .map(result => Number(result.boardNumber)));
+  const limit = Number(state.totalBoards) || Math.max(21, ...completed, 0);
+  for (let hand = 1; hand <= limit; hand++) {
+    if (!completed.has(hand)) return hand;
+  }
+  return limit + 1;
+}
+
 // ── Where to go ───────────────────────────────────────────────────────────────
 
 async function loadWhere() {
@@ -338,6 +387,8 @@ async function loadWhere() {
   }
 
   const d  = data.data;
+  state.tournamentType = d.tournament?.tournamentType || state.tournamentType;
+  state.totalBoards = d.tournament?.totalBoards || state.totalBoards;
   // Always sync player name from server (fixes stale localStorage name)
   if (d.player && d.player.fullName) {
     state.playerName = d.player.fullName;
@@ -350,10 +401,27 @@ async function loadWhere() {
   state.currentBoards      = ca ? ca.boards         : [];
   state.currentRoundStatus = ca ? ca.roundStatus    : null;
   state.compassGroup       = ca ? ca.compassGroup   : null;
+  state.availablePlayers   = d.availablePlayers || [];
+  state.nextRoundNumber    = d.nextRoundNumber || null;
+  state.currentRoundNumber = d.currentRoundNumber || null;
+  state.numberOfTables     = d.tournament?.numberOfTables || 1;
+  state.currentTables      = d.currentTables || [];
+  state.lastSeatingByTable = d.lastSeatingByTable || {};
+  if (state.tournamentType === 'simple' && !ca && state.currentTables.length > 0) {
+    state.currentRound = d.currentRoundNumber || state.currentRound;
+    state.currentTable = state.currentTables[0].tableNumber;
+    state.currentBoards = [state.currentTables[0].boardStart];
+  }
 
   let html = '';
-  if (!ca) {
-    html = `<div class="card"><div class="empty-state">No active round at the moment.<br>Wait for the director to open the next round.</div></div>`;
+  if (state.tournamentType === 'simple') {
+    html = renderHandAssignmentForm();
+  } else if (!ca) {
+    if (state.availablePlayers.length > 0) {
+      html = renderHandAssignmentForm();
+    } else {
+      html = `<div class="card"><div class="empty-state">No active round at the moment.<br>Wait for the director to open the next round.</div></div>`;
+    }
   } else {
     const partner   = ca.partner   ? `<b>${ca.partner.fullName}</b> (${ca.partner.seat})` : '—';
     const opponents = ca.opponents.map(o => `<b>${o.fullName}</b> (${o.seat})`).join(', ') || '—';
@@ -365,8 +433,10 @@ async function loadWhere() {
       ? `<div class="alert alert-info" style="margin-bottom:0">Waiting for director to open this round.</div>`
       : '';
     html = `
-      <div class="card">
-        <div class="label">${roundLabel}</div>
+      <div class="card current-round-card">
+        <div class="current-round-title">Current Round</div>
+        <div class="current-round-number">${roundLabel}</div>
+        <span class="current-round-status">${isUpcoming ? 'Waiting to start' : ca.roundStatus === 'closed' ? 'Hand complete' : 'Play now'}</span>
         <div class="big-number">Table ${ca.tableNumber}</div>
         <div class="label">You are sitting <b>${ca.seat}</b> (${ca.compassGroup})</div>
         ${upcomingNote}
@@ -375,6 +445,10 @@ async function loadWhere() {
           <div class="info-row"><span class="key">Opponents</span><span>${opponents}</span></div>
         </div>
       </div>`;
+  }
+
+  if (state.tournamentType === 'simple' && state.currentTables.length > 0) {
+    html += renderSimpleSeatingSummary();
   }
 
   if (d.entry) {
@@ -387,30 +461,262 @@ async function loadWhere() {
       </div>`;
   }
 
+  if (isEditingPlayerForm()) return;
   document.getElementById('where-assignment').innerHTML = html;
   renderWhereBoards();
 }
 
+function renderSimpleSeatingSummary() {
+  const seatOrder = ['N', 'S', 'E', 'W'];
+  return `<div class="card"><h3>Table Seating</h3>${state.currentTables.map(table => `
+    <div style="margin-bottom:10px"><b>Table ${table.tableNumber}</b>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px;font-size:.82rem">
+        ${seatOrder.map(seat => `<div><strong>${seat}</strong>: ${table.seats.find(item => item.seat === seat)?.displayName || '—'}</div>`).join('')}
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+// Unsaved choices in the "Set Up Next Hand" form, kept across periodic re-renders
+let handDraft = null;
+
+function captureHandDraft() {
+  const val = id => document.getElementById(id)?.value;
+  handDraft = {
+    handTouched: handDraft?.handTouched || false,
+    round: val('hand-assignment-number'),
+    board: val('hand-assignment-board'),
+    table: val('hand-assignment-table'),
+    seats: Object.fromEntries(['N', 'S', 'E', 'W'].map(seat => [seat, val(`hand-seat-${seat}`) || '']))
+  };
+}
+
+function renderHandAssignmentForm() {
+  const players = state.availablePlayers || [];
+  if (players.length === 0) {
+    return `<div class="card"><div class="empty-state">Waiting for checked-in players before assigning a hand.</div></div>`;
+  }
+
+  const emptyOption = state.tournamentType === 'running-dummy'
+    ? '<option value="">Dummy / empty seat</option>'
+    : state.tournamentType === 'simple' ? '<option value="">— choose —</option>' : '';
+  const options = emptyOption + players.map(player =>
+    `<option value="${player.entryId}">${player.fullName}</option>`
+  ).join('');
+  const seats = ['N', 'S', 'E', 'W'];
+  const isSimple = state.tournamentType === 'simple';
+  const draft = handDraft || {};
+  const defaultTable = parseInt(draft.table) || state.scoringTable || state.currentTable || 1;
+  const defaultHand = draft.board || (isSimple ? lowestRemainingHand(defaultTable) : (state.currentBoards[0] || 1));
+  const selectedTable = state.currentTables.find(table => table.tableNumber === (state.currentTable || 1));
+  // A hand that already has a result keeps its own seating; otherwise start from this table's latest hand
+  const handSeats = isSimple
+    ? recordedSeats(defaultHand, defaultTable) || lastSeating(defaultTable)
+    : recordedSeats(defaultHand);
+  const selectedEntry = seat => draft.seats
+    ? draft.seats[seat]
+    : handSeats ? handSeats[seat] : selectedTable?.seats.find(item => item.seat === seat)?.entryId;
+  const tableControl = isSimple && state.numberOfTables > 1
+    ? `<label style="font-size:.78rem;color:#aaa">Table
+        <input type="number" id="hand-assignment-table" min="1" max="${state.numberOfTables}" value="${defaultTable}" oninput="onTableNumberInput()" style="width:70px;margin-left:8px;padding:6px;border:1px solid #d0d7de;border-radius:4px">
+      </label>`
+    : '<input type="hidden" id="hand-assignment-table" value="1">';
+  const roundText = isSimple
+    ? ''
+    : `<label style="font-size:.78rem;color:#aaa">Round
+        <input type="number" id="hand-assignment-number" min="1" value="${draft.round || state.nextRoundNumber || 1}" oninput="captureHandDraft()" style="width:70px;margin-left:8px;padding:6px;border:1px solid #d0d7de;border-radius:4px">
+      </label>`;
+  return `<div class="card">
+    <div class="current-round-title">Set Up Next Hand</div>
+    <p style="font-size:.85rem;color:#aaa">Choose the hand, table, and N/S/E/W seating. Then enter the score${isSimple ? ' — the seating is saved together with the score' : ''}.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+      ${roundText}
+      <label style="font-size:.78rem;color:#aaa">Hand
+        <input type="number" id="hand-assignment-board" min="1" value="${defaultHand}" oninput="onHandNumberInput()" style="width:70px;margin-left:8px;padding:6px;border:1px solid #d0d7de;border-radius:4px">
+      </label>
+      ${tableControl}
+    </div>
+    <div style="background:#16213e;color:#e0e0e0;padding:12px;border-radius:6px;margin-bottom:10px">
+      <b>Table seating</b>
+      ${seats.map(seat => `
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.82rem">
+          <span style="width:18px">${seat}</span>
+          <select id="hand-seat-${seat}" onchange="captureHandDraft()" style="flex:1;padding:6px;border:1px solid #d0d7de;border-radius:4px">
+            ${emptyOption}${players.map(player => `<option value="${player.entryId}"${selectedEntry(seat) === player.entryId ? ' selected' : ''}>${player.fullName}</option>`).join('')}
+          </select>
+        </label>`).join('')}
+    </div>
+    <button class="btn btn-primary" onclick="publishPlayerHandAssignment()">Save Hand</button>
+    <div id="hand-assignment-msg" style="font-size:.8rem;margin-top:8px"></div>
+    <div id="simple-score-entry" style="margin-top:12px"></div>
+  </div>`;
+}
+
+function recordedSeats(hand, table = null) {
+  const seats = findResult(hand, table)?.sides?.seats;
+  return seats && Object.keys(seats).length ? seats : null;
+}
+
+// The most recent seating saved for a table, as { N: entryId, ... }
+function lastSeating(table) {
+  const seats = (state.lastSeatingByTable || {})[table];
+  return seats && Object.keys(seats).length ? seats : null;
+}
+
+function setSeatSelects(seats) {
+  ['N', 'S', 'E', 'W'].forEach(seat => {
+    const el = document.getElementById(`hand-seat-${seat}`);
+    if (el) el.value = seats?.[seat] || '';
+  });
+}
+
+function onHandNumberInput() {
+  const hand = parseInt(document.getElementById('hand-assignment-board').value);
+  const table = state.tournamentType === 'simple' ? simpleTable() : null;
+  // Switching to a hand that already has a result shows who played it
+  const seats = recordedSeats(hand, table);
+  if (seats) setSeatSelects(seats);
+  captureHandDraft();
+  handDraft.handTouched = true;
+  if (state.tournamentType === 'simple' && hand >= 1) renderSimpleScoreEntry(hand);
+}
+
+function onTableNumberInput() {
+  const table = simpleTable();
+  const handEl = document.getElementById('hand-assignment-board');
+  // Until a hand is typed, follow the chosen table's next unplayed hand
+  if (!handDraft?.handTouched) handEl.value = lowestRemainingHand(table);
+  const hand = parseInt(handEl.value);
+  setSeatSelects(recordedSeats(hand, table) || lastSeating(table));
+  const touched = handDraft?.handTouched;
+  captureHandDraft();
+  handDraft.handTouched = touched;
+  if (hand >= 1) renderSimpleScoreEntry(hand);
+}
+
+// Simple tournaments: save the seating shown in the form for this hand before
+// its score is submitted, so the score is credited to the right players.
+async function saveSeatingForScore(bn) {
+  if (state.tournamentType !== 'simple') return true;
+  if (!document.getElementById('hand-seat-N')) return true;
+  // Only when the seating form is showing this same hand
+  if (parseInt(document.getElementById('hand-assignment-board')?.value) !== Number(bn)) return true;
+  const tableNumber = simpleTable();
+  // Editing a result from another table: leave this form's seating alone
+  const editingId = boardSel[bn]?.boardResultId;
+  if (editingId && (state.myScores || []).find(r => r.boardResultId === editingId)?.tableNumber !== tableNumber) return true;
+  const existing = findResult(bn, tableNumber);
+  if (existing && existing.status !== 'pending_confirmation') return true;
+  const seats = ['N', 'S', 'E', 'W'].map(seat => ({
+    seat,
+    entryId: document.getElementById(`hand-seat-${seat}`).value || null
+  }));
+  const result = await apiFetch(`/tournaments/${state.tournamentId}/movement/hands`, {
+    method: 'POST',
+    body: JSON.stringify({ handNumber: bn, boardNumber: bn, tables: [{ tableNumber, seats }] })
+  });
+  if (result.error) {
+    boardMsg(bn, `<div class="alert alert-error">Seating not saved: ${result.error.message}</div>`);
+    return false;
+  }
+  state.currentRound = bn;
+  state.currentTable = tableNumber;
+  state.scoringTable = tableNumber; // keep scoring at this table for the next hand
+  return true;
+}
+
+function renderSimpleScoreEntry(boardNumber) {
+  const scoreArea = document.getElementById('simple-score-entry');
+  if (!scoreArea) return;
+  const table = simpleTable();
+  const existing = findResult(boardNumber, table);
+  // Don't carry another table's result over into this table's form
+  if (!existing && boardSel[boardNumber]?.boardResultId) delete boardSel[boardNumber];
+  if (existing) {
+    boardSel[boardNumber] = {
+      boardResultId: existing.boardResultId,
+      level: existing.contractLevel,
+      suit: existing.contractStrain,
+      doubled: existing.doubledState === 'undoubled' ? undefined : existing.doubledState,
+      declarer: existing.declarerDirection,
+      tricks: existing.tricksTaken
+    };
+  }
+  scoreArea.innerHTML = `<div style="font-size:.8rem;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">Enter score for hand ${boardNumber}${state.numberOfTables > 1 ? ` · table ${table}` : ''}</div>` +
+    renderBoardEntry(boardNumber, getBoardVul(boardNumber), VUL_COLOR[getBoardVul(boardNumber)] || '#8b949e');
+}
+
+async function publishPlayerHandAssignment() {
+  const handNumber = state.tournamentType === 'simple'
+    ? parseInt(document.getElementById('hand-assignment-board').value)
+    : parseInt(document.getElementById('hand-assignment-number').value);
+  const boardNumber = parseInt(document.getElementById('hand-assignment-board').value);
+  const tableNumber = parseInt(document.getElementById('hand-assignment-table').value);
+  const tables = [{
+    tableNumber,
+    seats: ['N', 'S', 'E', 'W'].map(seat => ({
+      seat,
+      entryId: document.getElementById(`hand-seat-${seat}`).value || null
+    }))
+  }];
+  const result = await apiFetch(`/tournaments/${state.tournamentId}/movement/hands`, {
+    method: 'POST',
+    body: JSON.stringify({ handNumber, boardNumber, tables })
+  });
+  const msg = document.getElementById('hand-assignment-msg');
+  if (result.error) {
+    msg.innerHTML = `<span style="color:#e94560">${result.error.message}</span>`;
+    return;
+  }
+  handDraft = null;
+  await loadWhere();
+  const savedMsg = document.getElementById('hand-assignment-msg');
+  if (savedMsg) savedMsg.innerHTML = '<span style="color:#2ecc71">Hand assignment published. Enter the score below.</span>';
+  state.currentRound = handNumber;
+  state.currentTable = tableNumber;
+  state.currentBoards = [boardNumber];
+  state.currentRoundStatus = 'open';
+  renderSimpleScoreEntry(boardNumber);
+}
+
 // ── Board entry (inline in Where to go) ───────────────────────────────────────
 
-function prepareManualHandEntry() {
-  const handNum = parseInt(document.getElementById('manual-hand-number').value);
+function prepareManualHandEntry(targetHandNum) {
   const totalHands = state.totalBoards || 21;
   const msgEl = document.getElementById('manual-entry-msg');
 
+  let handNum = typeof targetHandNum === 'number' ? targetHandNum : parseInt(document.getElementById('manual-hand-number').value);
   if (!handNum || handNum < 1 || handNum > totalHands) {
     msgEl.innerHTML = `<span style="color:#e94560">✗ Enter a number between 1 and ${totalHands}</span>`;
     return;
   }
 
-  // Check if already entered
-  if (state.myScores && state.myScores.find(s => s.boardNumber === handNum)) {
+  const existingScore = state.myScores && state.myScores.find(s => s.boardNumber === handNum);
+  const canEdit = existingScore && existingScore.status === 'pending_confirmation' && existingScore.enteredByPlayerId === state.playerId;
+
+  if (existingScore && !canEdit) {
     msgEl.innerHTML = '<span style="color:#ffa500">⚠ You already entered this hand. Edit above or enter a different one.</span>';
     return;
   }
 
-  msgEl.innerHTML = '';
-  
+  if (existingScore && canEdit) {
+    boardSel[handNum] = {
+      boardResultId: existingScore.boardResultId,
+      boardResultId: existingScore.boardResultId,
+      level: existingScore.contractLevel,
+      suit: existingScore.contractStrain,
+      doubled: existingScore.doubledState === 'undoubled' ? undefined : existingScore.doubledState,
+      declarer: existingScore.declarerDirection,
+      tricks: existingScore.tricksTaken
+    };
+    msgEl.innerHTML = `<span style="color:#2ecc71">Editing pending entry for hand ${handNum}.</span>`;
+  } else {
+    msgEl.innerHTML = '';
+  }
+
+  // Remove any previous manual form
+  const prevForm = document.getElementById('manual-entry-form');
+  if (prevForm) prevForm.remove();
+
   // Create a form for this hand
   if (!boardSel[handNum]) boardSel[handNum] = { doubled: 'undoubled' };
   const s = boardSel[handNum];
@@ -425,44 +731,112 @@ function prepareManualHandEntry() {
       onclick="selectBoardField(${handNum},'suit','${v}')">${l}</button>`
   ).join('');
 
-  const dblBtns = [{v:'doubled',l:'X'},{v:'redoubled',l:'XX'}].map(d =>
-    `<button class="btn-tog${s.doubled===d.v?' active':''}" data-bn="${handNum}" data-field="doubled" data-val="${d.v}"
-      onclick="selectBoardField(${handNum},'doubled','${d.v}')">${d.l}</button>`
-  ).join('');
-
-  const declBtns = ['N','S','E','W'].map(d =>
-    `<button class="btn-tog${s.declarer===d?' active':''}" data-bn="${handNum}" data-field="declarer" data-val="${d}"
-      onclick="selectBoardField(${handNum},'declarer','${d}')">${d}</button>`
-  ).join('');
-
   const formHtml = `
-    <div class="board-entry" id="brow-${handNum}" style="margin-top:12px">
-      <div class="ber-head">
-        <span class="ber-num">Hand ${handNum}</span>
-      </div>
-      <div class="ber-controls">
-        <div style="font-size:.75rem;color:#666;margin-bottom:6px"><b>Level</b></div>
-        <select id="lvl-${handNum}" class="ber-select" style="width:58px">${levelOptions()}</select>
-        <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Suit</b></div>
-        ${suitBtns}
-        <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Doubled</b></div>
-        ${dblBtns}
-        <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Declarer</b></div>
-        ${declBtns}
-        <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Tricks</b> <span style="color:#aaa;font-weight:400">(enter later if needed)</span></div>
-        <select id="trk-${handNum}" class="ber-select" style="width:64px">${tricksOptions()}</select>
-        <button class="btn-submit" onclick="submitBoardScore(${handNum})">Submit Contract</button>
-        <button class="btn-pass"   onclick="submitPassedOut(${handNum})">Passed out</button>
+    <div id="manual-entry-form" class="board-entry" style="margin-top:12px">
+      <div class="ber-controls" style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+        <div class="ber-hand-label">
+          <span class="hand-num">Hand ${handNum}</span>
+        </div>
+        <!-- Level (1-7) with Suits -->
+        <div style="display:flex;gap:6px;flex-direction:column">
+          <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center" class="level-label">Level</div>
+          <div style="display:flex;gap:3px">
+            ${[1,2,3,4,5,6,7].map(n => `
+              <button onclick="selectBoardField(${handNum},'level','${n}')" class="btn-level${s.level===n?' active':''}" data-bn="${handNum}" data-field="level" data-val="${n}">${n}</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:3px;margin-top:3px">
+            ${suitBtns}
+          </div>
+        </div>
+
+        <!-- Doubled (X, XX) stacked -->
+        <div style="display:flex;gap:4px;flex-direction:column">
+          <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Double</div>
+          <button onclick="selectBoardField(${handNum},'doubled','doubled')" class="btn-tog${s.doubled==='doubled'?' active':''}" data-bn="${handNum}" data-field="doubled" data-val="doubled">X</button>
+          <button onclick="selectBoardField(${handNum},'doubled','redoubled')" class="btn-tog${s.doubled==='redoubled'?' active':''}" data-bn="${handNum}" data-field="doubled" data-val="redoubled">XX</button>
+        </div>
+
+        <!-- Declarer (NS, EW pairs) stacked -->
+        <div style="display:flex;gap:4px;flex-direction:column">
+          <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Declarer</div>
+          <div style="display:flex;gap:3px">
+            <button onclick="selectBoardField(${handNum},'declarer','N')" class="btn-tog${s.declarer==='N'?' active':''}" data-bn="${handNum}" data-field="declarer" data-val="N">N</button>
+            <button onclick="selectBoardField(${handNum},'declarer','S')" class="btn-tog${s.declarer==='S'?' active':''}" data-bn="${handNum}" data-field="declarer" data-val="S">S</button>
+          </div>
+          <div style="display:flex;gap:3px">
+            <button onclick="selectBoardField(${handNum},'declarer','E')" class="btn-tog${s.declarer==='E'?' active':''}" data-bn="${handNum}" data-field="declarer" data-val="E">E</button>
+            <button onclick="selectBoardField(${handNum},'declarer','W')" class="btn-tog${s.declarer==='W'?' active':''}" data-bn="${handNum}" data-field="declarer" data-val="W">W</button>
+          </div>
+        </div>
+
+        <!-- Tricks selector -->
+        <div style="display:flex;gap:6px;flex-direction:column">
+          <label style="font-size:.7rem;color:#aaa;font-weight:bold">Tricks</label>
+          <select id="trk-${handNum}" class="ber-select" style="width:64px;padding:6px;border:1px solid #d0d7de;border-radius:4px">${tricksOptions(s.tricks)}</select>
+          <div style="font-size:.65rem;color:#aaa">(optional)</div>
+        </div>
+
+        <!-- Submit and Passed out stacked -->
+        <div style="display:flex;gap:4px;flex-direction:column">
+          <button class="btn btn-primary" style="padding:6px 12px;font-size:.85rem;border:none;border-radius:4px;background:#0969da;color:#fff;cursor:pointer;font-weight:500"
+            onclick="submitBoardScore(${handNum})">Submit</button>
+          <button class="btn" style="padding:6px 12px;font-size:.85rem;border:1px solid #d0d7de;border-radius:4px;background:#fff;color:#000;cursor:pointer"
+            onclick="submitPassedOut(${handNum})">Passed out</button>
+        </div>
       </div>
       <div id="bmsg-${handNum}" class="ber-msg"></div>
     </div>`;
 
-  // Insert the form into the manual entry area
   const manualArea = document.getElementById('manual-entry-msg').parentElement.parentElement;
   manualArea.insertAdjacentHTML('afterend', formHtml);
-  
-  // Clear the input
-  document.getElementById('manual-hand-number').value = '';
+
+  if (!targetHandNum) {
+    document.getElementById('manual-hand-number').value = '';
+  }
+}
+
+// ── Edit an existing pending score ────────────────────────────────────────────
+
+let editingBoard = null;
+
+function editScore(boardNumber, tableNumber = null) {
+  const existing = findResult(boardNumber, tableNumber);
+  if (!existing) return;
+  const tricks = existing.tricksTaken ?? (
+    existing.trickDelta !== null && existing.trickDelta !== undefined && existing.contractLevel
+      ? existing.trickDelta + existing.contractLevel + 6
+      : undefined
+  );
+  boardSel[boardNumber] = {
+    boardResultId: existing.boardResultId,
+    level: existing.contractLevel,
+    suit: existing.contractStrain === 'P' ? undefined : existing.contractStrain,
+    doubled: existing.doubledState === 'undoubled' ? undefined : existing.doubledState,
+    declarer: existing.declarerDirection,
+    tricks
+  };
+  editingBoard = Number(boardNumber);
+  switchTab('where');
+  renderWhereBoards();
+  document.getElementById(`brow-${boardNumber}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function cancelEditScore() {
+  if (editingBoard !== null) delete boardSel[editingBoard];
+  editingBoard = null;
+  renderWhereBoards();
+}
+
+function renderEditScoreForm(el) {
+  const bn = editingBoard;
+  const vul = getBoardVul(bn);
+  const simpleArea = document.getElementById('simple-score-entry');
+  if (simpleArea) simpleArea.innerHTML = '';
+  el.innerHTML = `
+    <div style="font-size:.8rem;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Editing score for hand ${bn}</div>
+    ${renderBoardEntry(bn, vul, VUL_COLOR[vul] || '#8b949e')}
+    <button class="btn btn-sm" style="margin-top:6px" onclick="cancelEditScore()">Cancel edit</button>`;
 }
 
 function getBoardVul(n) {
@@ -476,29 +850,202 @@ function levelOptions() {
   return `<option value="">Lvl</option>` +
     [1,2,3,4,5,6,7].map(n => `<option value="${n}">${n}</option>`).join('');
 }
-function tricksOptions() {
+function tricksOptions(selected) {
   return `<option value="">Trk</option>` +
-    [0,1,2,3,4,5,6,7,8,9,10,11,12,13].map(n => `<option value="${n}">${n}</option>`).join('');
+    [0,1,2,3,4,5,6,7,8,9,10,11,12,13].map(n => `<option value="${n}"${selected===n?' selected':''}>${n}</option>`).join('');
+}
+
+function contractLabel(result) {
+  if (!result || result.contractStrain === 'P') return 'Passed out';
+  const doubledText = result.doubledState && result.doubledState !== 'undoubled'
+    ? (result.doubledState === 'doubled' ? ' X' : ' XX')
+    : '';
+  return `${result.contractLevel}${suitHtml(result.contractStrain)}${doubledText} by ${result.declarerDirection || '?'}`;
+}
+
+function contractScoreLabel(result) {
+  const contract = contractLabel(result);
+  if (!result || result.contractStrain === 'P' || result.trickDelta === null || result.trickDelta === undefined) {
+    return contract;
+  }
+  const delta = Number(result.trickDelta);
+  if (Number.isNaN(delta)) return contract;
+  return `${contract} ${delta > 0 ? '+' : ''}${delta}`;
+}
+
+function rawScoreLabel(result) {
+  if (!result || result.calculatedRawScore === null || result.calculatedRawScore === undefined) {
+    return result && result.contractStrain === 'P' ? 'Both 0' : '—';
+  }
+  const rawScore = Number(result.calculatedRawScore);
+  return rawScore >= 0 ? `NS +${rawScore}` : `EW ${rawScore}`;
 }
 
 function selectBoardField(bn, field, val) {
+  console.log('selectBoardField called', bn, field, val);
   if (!boardSel[bn]) boardSel[bn] = {};
-  boardSel[bn][field] = val;
+  // Clicking an active X/XX again removes the double
+  if (field === 'doubled' && boardSel[bn].doubled === val) val = undefined;
+  boardSel[bn][field] = field === 'level' ? parseInt(val) : val;
   // Update button active states for this field
   document.querySelectorAll(`[data-bn="${bn}"][data-field="${field}"]`).forEach(btn => {
     btn.classList.toggle('active', btn.dataset.val === String(val));
   });
 }
 
+function renderBoardEntry(bn, vul, color, isRunningDummy = false) {
+  // Initialise default doubled to undoubled
+  if (!boardSel[bn]) boardSel[bn] = {};
+  const s = boardSel[bn];
+
+  const suitBtns = [
+    {v:'S', l:'♠', c:'#a8c4e0'}, {v:'H', l:'♥', c:'#e94560'},
+    {v:'D', l:'♦', c:'#e94560'}, {v:'C', l:'♣', c:'#a8c4e0'},
+    {v:'N', l:'NT', c:'#aaa'}
+  ].map(({v,l,c}) => `
+    <button onclick="selectBoardField(${bn},'suit','${v}')" class="btn-suit${s.suit===v?' active':''}" data-bn="${bn}" data-field="suit" data-val="${v}" style="color:${s.suit===v?'#fff':c}">${l}</button>
+  `).join('');
+
+  const tricksOptionsHtml = `<option value="">Trk</option>` +
+    [0,1,2,3,4,5,6,7,8,9,10,11,12,13].map(n => `<option value="${n}"${s.tricks===n?' selected':''}>${n}</option>`).join('');
+
+  if (isRunningDummy) {
+    // RunningDummy entry form
+    return `
+      <div class="board-entry" id="brow-${bn}">
+        <div class="ber-controls" style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+          <div class="ber-hand-label">
+            <span class="hand-num">Hand ${bn}</span>
+            <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
+          </div>
+          <!-- Level (1-7) with Suits -->
+          <div style="display:flex;gap:6px;flex-direction:column">
+            <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center" class="level-label">Level</div>
+            <div style="display:flex;gap:3px">
+              ${[1,2,3,4,5,6,7].map(n => `
+                <button onclick="selectBoardField(${bn},'level','${n}')" class="btn-level${s.level===n?' active':''}" data-bn="${bn}" data-field="level" data-val="${n}">${n}</button>
+              `).join('')}
+            </div>
+            <div style="display:flex;gap:3px;margin-top:3px">
+              ${suitBtns}
+            </div>
+          </div>
+
+          <!-- Doubled (X, XX) stacked -->
+          <div style="display:flex;gap:4px;flex-direction:column">
+            <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Double</div>
+            <button onclick="selectBoardField(${bn},'doubled','doubled')" class="btn-tog${s.doubled==='doubled'?' active':''}" data-bn="${bn}" data-field="doubled" data-val="doubled">X</button>
+            <button onclick="selectBoardField(${bn},'doubled','redoubled')" class="btn-tog${s.doubled==='redoubled'?' active':''}" data-bn="${bn}" data-field="doubled" data-val="redoubled">XX</button>
+          </div>
+
+          <!-- Declarer (NS, EW pairs) stacked -->
+          <div style="display:flex;gap:4px;flex-direction:column">
+            <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Declarer</div>
+            <div style="display:flex;gap:3px">
+              <button onclick="selectBoardField(${bn},'declarer','N')" class="btn-tog${s.declarer==='N'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="N">N</button>
+              <button onclick="selectBoardField(${bn},'declarer','S')" class="btn-tog${s.declarer==='S'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="S">S</button>
+            </div>
+            <div style="display:flex;gap:3px">
+              <button onclick="selectBoardField(${bn},'declarer','E')" class="btn-tog${s.declarer==='E'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="E">E</button>
+              <button onclick="selectBoardField(${bn},'declarer','W')" class="btn-tog${s.declarer==='W'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="W">W</button>
+            </div>
+          </div>
+
+          <!-- Tricks selector -->
+          <div style="display:flex;gap:6px;flex-direction:column">
+            <label style="font-size:.7rem;color:#aaa;font-weight:bold">Tricks</label>
+            <select id="trk-${bn}" class="ber-select" style="width:64px;padding:6px;border:1px solid #d0d7de;border-radius:4px">${tricksOptionsHtml}</select>
+            <div style="font-size:.65rem;color:#aaa">(optional)</div>
+          </div>
+
+          <!-- Submit and Passed out stacked -->
+          <div style="display:flex;gap:4px;flex-direction:column">
+            <button class="btn-submit" onclick="submitBoardScore(${bn})">Submit</button>
+            <button class="btn-pass" onclick="submitPassedOut(${bn})">Passed out</button>
+          </div>
+        </div>
+        <div id="bmsg-${bn}" class="ber-msg"></div>
+      </div>`;
+  } else {
+    // Standard entry form
+    return `
+      <div class="board-entry" id="brow-${bn}">
+        <div class="ber-controls" style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+          <div class="ber-hand-label">
+            <span class="hand-num">Hand ${bn}</span>
+            <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
+          </div>
+          <!-- Level (1-7) with Suits -->
+          <div style="display:flex;gap:6px;flex-direction:column">
+            <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center" class="level-label">Level</div>
+            <div style="display:flex;gap:3px">
+              ${[1,2,3,4,5,6,7].map(n => `
+                <button onclick="selectBoardField(${bn},'level','${n}')" class="btn-level${s.level===n?' active':''}" data-bn="${bn}" data-field="level" data-val="${n}">${n}</button>
+              `).join('')}
+            </div>
+            <div style="display:flex;gap:3px;margin-top:3px">
+              ${suitBtns}
+            </div>
+          </div>
+
+          <!-- Doubled (X, XX) stacked -->
+          <div style="display:flex;gap:4px;flex-direction:column">
+            <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Double</div>
+            <button onclick="selectBoardField(${bn},'doubled','doubled')" class="btn-tog${s.doubled==='doubled'?' active':''}" data-bn="${bn}" data-field="doubled" data-val="doubled">X</button>
+            <button onclick="selectBoardField(${bn},'doubled','redoubled')" class="btn-tog${s.doubled==='redoubled'?' active':''}" data-bn="${bn}" data-field="doubled" data-val="redoubled">XX</button>
+          </div>
+
+          <!-- Declarer (NS, EW pairs) stacked -->
+          <div style="display:flex;gap:4px;flex-direction:column">
+            <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Declarer</div>
+            <div style="display:flex;gap:3px">
+              <button onclick="selectBoardField(${bn},'declarer','N')" class="btn-tog${s.declarer==='N'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="N">N</button>
+              <button onclick="selectBoardField(${bn},'declarer','S')" class="btn-tog${s.declarer==='S'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="S">S</button>
+            </div>
+            <div style="display:flex;gap:3px">
+              <button onclick="selectBoardField(${bn},'declarer','E')" class="btn-tog${s.declarer==='E'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="E">E</button>
+              <button onclick="selectBoardField(${bn},'declarer','W')" class="btn-tog${s.declarer==='W'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="W">W</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-direction:column">
+            <label style="font-size:.7rem;color:#aaa;font-weight:bold">Tricks</label>
+            <select id="trk-${bn}" class="ber-select" style="width:64px;padding:6px;border:1px solid #d0d7de;border-radius:4px">${tricksOptionsHtml}</select>
+          </div>
+
+          <!-- Submit and Passed out stacked -->
+          <div style="display:flex;gap:4px;flex-direction:column">
+            <button class="btn-submit" onclick="submitBoardScore(${bn})">Submit Contract</button>
+            <button class="btn-pass" onclick="submitPassedOut(${bn})">Passed out</button>
+          </div>
+        </div>
+        <div id="bmsg-${bn}" class="ber-msg"></div>
+      </div>`;
+  }
+}
+
 function renderWhereBoards() {
   const el = document.getElementById('where-boards');
   if (!el) return;
-  const roundOpen = state.currentRoundStatus === 'open';
+  if (isEditingPlayerForm()) return;
+  if (editingBoard !== null) {
+    // Keep the edit form in place across polling/SSE refreshes
+    if (!document.getElementById(`brow-${editingBoard}`)) renderEditScoreForm(el);
+    return;
+  }
+  if (state.tournamentType === 'simple') {
+    el.innerHTML = '';
+    renderSimpleScoreEntry(parseInt(handDraft?.board) || lowestRemainingHand(simpleTable()));
+    return;
+  }
+  const roundOpen = state.currentRoundStatus === 'open' || state.tournamentType === 'simple';
 
   // For RunningDummy: show all possible hands and a manual entry field
   if (state.tournamentType === 'running-dummy') {
     if (!roundOpen) {
-      el.innerHTML = '<div style="font-size:.85rem;color:#666">Round not yet open. Wait for the director to begin play.</div>';
+      el.innerHTML = state.currentRoundStatus === 'closed'
+        ? renderHandAssignmentForm()
+        : '<div style="font-size:.85rem;color:#aaa">Round not yet open. Wait for the director to begin play.</div>';
       return;
     }
 
@@ -507,11 +1054,11 @@ function renderWhereBoards() {
     
     // Show manual hand entry
     html += `
-      <div style="background:#f6f8fa;padding:12px;border-radius:6px;margin-bottom:12px">
+      <div style="background:#16213e;color:#e0e0e0;padding:12px;border-radius:6px;margin-bottom:12px">
         <div style="font-size:.85rem;margin-bottom:8px"><b>Enter a hand number to score</b></div>
         <div style="display:flex;gap:8px;align-items:flex-end">
           <div>
-            <label style="font-size:.75rem;color:#666;display:block;margin-bottom:4px">Hand Number (1-${totalHands})</label>
+            <label style="font-size:.75rem;color:#aaa;display:block;margin-bottom:4px">Hand Number (1-${totalHands})</label>
             <input type="number" id="manual-hand-number" min="1" max="${totalHands}" style="width:80px;padding:6px;border:1px solid #d0d7de;border-radius:4px" placeholder="e.g. 5">
           </div>
           <button class="btn btn-primary" onclick="prepareManualHandEntry()">Enter Hand</button>
@@ -523,17 +1070,13 @@ function renderWhereBoards() {
     if (state.myScores && state.myScores.length > 0) {
       html += '<div style="font-size:.8rem;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Hands you\'ve entered</div>';
       html += state.myScores.map(r => {
-        const isPassedOut = r.contractStrain === 'P';
-        const contract = isPassedOut
-          ? 'Passed out'
-          : `${r.contractLevel}${suitHtml(r.contractStrain)} by ${r.declarerDirection}`;
-        const score = r.calculatedRawScore !== null
-          ? (r.calculatedRawScore >= 0 ? `NS +${r.calculatedRawScore}` : `EW +${Math.abs(r.calculatedRawScore)}`)
-          : (isPassedOut ? 'Both 0' : '—');
+        const contract = contractLabel(r);
+        const score = rawScoreLabel(r);
         const badgeClass = {
           confirmed:'badge-confirmed', pending_confirmation:'badge-pending',
           disputed:'badge-disputed', entered:'badge-entered'
         }[r.status] || 'badge-entered';
+        const canEdit = r.status === 'pending_confirmation' && r.enteredByPlayerId === state.playerId;
         return `
           <div class="board-entry" style="margin-bottom:8px">
             <div class="ber-head">
@@ -544,6 +1087,7 @@ function renderWhereBoards() {
               <span style="color:#aaa">·</span>
               <span>${score}</span>
               <span class="badge ${badgeClass}">${r.status.replace('_',' ')}</span>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="editScore(${r.boardNumber})">Edit</button>` : ''}
             </div>
           </div>`;
       }).join('');
@@ -555,23 +1099,37 @@ function renderWhereBoards() {
 
   // ── Standard tournament (non-RunningDummy) ─────────────────────────────────
   const boards = state.currentBoards;
+  if ((!boards || boards.length === 0) && state.tournamentType === 'simple' && state.currentTables.length > 0) {
+    const boardNumber = state.currentTables[0].boardStart;
+    renderSimpleScoreEntry(boardNumber);
+    return;
+  }
   if (!boards || boards.length === 0) { el.innerHTML = ''; return; }
 
   el.innerHTML = '<div style="font-size:.8rem;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Your hands this round</div>' +
     boards.map(bn => {
       const vul   = getBoardVul(bn);
       const color = VUL_COLOR[vul];
-      const existing = state.myScores.find(s => s.roundNumber === state.currentRound && s.boardNumber === bn);
+      let existing = state.myScores.find(s => s.roundNumber === state.currentRound && s.boardNumber === bn);
+      const isPassedOut = existing && existing.contractStrain === 'P';
+
+      // Pre-fill boardSel for editable pending results
+      if (existing && existing.status === 'pending_confirmation' && existing.enteredByPlayerId === state.playerId) {
+        boardSel[bn] = {
+          boardResultId: existing.boardResultId,
+          level: existing.contractLevel,
+          suit: existing.contractStrain,
+          doubled: existing.doubledState === 'undoubled' ? undefined : existing.doubledState,
+          declarer: existing.declarerDirection,
+          tricks: existing.tricksTaken
+        };
+        existing = null; // Show entry form instead
+      }
 
       // ── Existing result ───────────────────────────────
       if (existing) {
-        const isPassedOut = existing.contractStrain === 'P';
-        const contractStr = isPassedOut
-          ? 'Passed out'
-          : `${existing.contractLevel}${suitHtml(existing.contractStrain)} by ${existing.declarerDirection}`;
-        const score = existing.calculatedRawScore !== null
-          ? (existing.calculatedRawScore >= 0 ? `NS +${existing.calculatedRawScore}` : `EW +${Math.abs(existing.calculatedRawScore)}`)
-          : (isPassedOut ? 'Both 0' : '—');
+        const contractStr = contractLabel(existing);
+        const score = rawScoreLabel(existing);
         const badgeClass = {
           confirmed:'badge-confirmed', pending_confirmation:'badge-pending',
           disputed:'badge-disputed', entered:'badge-entered'
@@ -582,8 +1140,11 @@ function renderWhereBoards() {
           ? (['N','S'].includes(existing.declarerDirection) ? 'NS' : 'EW')
           : null;
         const mysSideEntered = declSide === state.compassGroup;
-        const showConfirm = !isPassedOut && existing.status === 'pending_confirmation' && !mysSideEntered;
-        const showWaiting = !isPassedOut && existing.status === 'pending_confirmation' && mysSideEntered;
+        const canEdit = existing.status === 'pending_confirmation' && existing.enteredByPlayerId === state.playerId;
+        const showConfirm = state.tournamentType === 'simple'
+          ? existing.status === 'pending_confirmation'
+          : existing.status === 'pending_confirmation' && !mysSideEntered;
+        const showWaiting = state.tournamentType !== 'simple' && existing.status === 'pending_confirmation' && mysSideEntered;
 
         return `
           <div class="board-entry" id="brow-${bn}">
@@ -600,6 +1161,7 @@ function renderWhereBoards() {
                 <button class="btn btn-sm btn-confirm" onclick="confirmBoardScore('${existing.boardResultId}')">Confirm</button>
                 <button class="btn btn-sm btn-dispute" onclick="disputeBoardScore('${existing.boardResultId}')">Dispute</button>` : ''}
               ${showWaiting ? `<span style="font-size:.8rem;color:#aaa">Waiting for opponents to confirm</span>` : ''}
+              ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="editScore(${bn})">Edit</button>` : ''}
               ${existing.trickDelta === null && !isPassedOut ? `
                 <div style="margin-top:8px">
                   <select id="upd-trk-${bn}" class="ber-select" style="width:64px">${tricksOptions()}</select>
@@ -618,7 +1180,7 @@ function renderWhereBoards() {
               <span class="ber-num">Hand ${bn}</span>
               <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
             </div>
-            <div style="font-size:.82rem;color:#666">Round not yet open.</div>
+            <div style="font-size:.82rem;color:#aaa">Round not yet open.</div>
           </div>`;
       }
 
@@ -636,35 +1198,60 @@ function renderWhereBoards() {
           onclick="selectBoardField(${bn},'suit','${v}')">${l}</button>`
       ).join('');
 
-      const dblBtns = [{v:'doubled',l:'X'},{v:'redoubled',l:'XX'}].map(d =>
-        `<button class="btn-tog${s.doubled===d.v?' active':''}" data-bn="${bn}" data-field="doubled" data-val="${d.v}"
-          onclick="selectBoardField(${bn},'doubled','${d.v}')">${d.l}</button>`
-      ).join('');
-
-      const declBtns = ['N','S','E','W'].map(d =>
-        `<button class="btn-tog${s.declarer===d?' active':''}" data-bn="${bn}" data-field="declarer" data-val="${d}"
-          onclick="selectBoardField(${bn},'declarer','${d}')">${d}</button>`
-      ).join('');
-
       return `
         <div class="board-entry" id="brow-${bn}">
-          <div class="ber-head">
-            <span class="ber-num">Hand ${bn}</span>
-            <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
-          </div>
-          <div class="ber-controls">
-            <div style="font-size:.75rem;color:#666;margin-bottom:6px"><b>Level</b></div>
-            <select id="lvl-${bn}" class="ber-select" style="width:58px">${levelOptions()}</select>
-            <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Suit</b></div>
-            ${suitBtns}
-            <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Doubled</b></div>
-            ${dblBtns}
-            <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Declarer</b></div>
-            ${declBtns}
-            <div style="font-size:.75rem;color:#666;margin-top:8px;margin-bottom:6px"><b>Tricks</b> <span style="color:#aaa;font-weight:400">(enter later if needed)</span></div>
-            <select id="trk-${bn}" class="ber-select" style="width:64px">${tricksOptions()}</select>
-            <button class="btn-submit" onclick="submitBoardScore(${bn})">Submit Contract</button>
-            <button class="btn-pass"   onclick="submitPassedOut(${bn})">Passed out</button>
+          <div class="ber-controls" style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+            <div class="ber-hand-label">
+              <span class="hand-num">Hand ${bn}</span>
+              <span class="vul-badge" style="background:${color}22;color:${color}">${VUL_LABEL[vul]}</span>
+            </div>
+            <!-- Level (1-7) with Suits -->
+            <div style="display:flex;gap:6px;flex-direction:column">
+              <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center" class="level-label">Level</div>
+              <div style="display:flex;gap:3px">
+                ${[1,2,3,4,5,6,7].map(n => `
+                  <button onclick="selectBoardField(${bn},'level','${n}')" class="btn-level${s.level===n?' active':''}" data-bn="${bn}" data-field="level" data-val="${n}">${n}</button>
+                `).join('')}
+              </div>
+              <div style="display:flex;gap:3px;margin-top:3px">
+                ${suitBtns}
+              </div>
+            </div>
+
+            <!-- Doubled (X, XX) stacked -->
+            <div style="display:flex;gap:4px;flex-direction:column">
+              <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Double</div>
+              <button onclick="selectBoardField(${bn},'doubled','doubled')" class="btn-tog${s.doubled==='doubled'?' active':''}" data-bn="${bn}" data-field="doubled" data-val="doubled">X</button>
+              <button onclick="selectBoardField(${bn},'doubled','redoubled')" class="btn-tog${s.doubled==='redoubled'?' active':''}" data-bn="${bn}" data-field="doubled" data-val="redoubled">XX</button>
+            </div>
+
+            <!-- Declarer (NS, EW pairs) stacked -->
+            <div style="display:flex;gap:4px;flex-direction:column">
+              <div style="font-size:.7rem;color:#aaa;font-weight:bold;text-align:center">Declarer</div>
+              <div style="display:flex;gap:3px">
+                <button onclick="selectBoardField(${bn},'declarer','N')" class="btn-tog${s.declarer==='N'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="N">N</button>
+                <button onclick="selectBoardField(${bn},'declarer','S')" class="btn-tog${s.declarer==='S'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="S">S</button>
+              </div>
+              <div style="display:flex;gap:3px">
+                <button onclick="selectBoardField(${bn},'declarer','E')" class="btn-tog${s.declarer==='E'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="E">E</button>
+                <button onclick="selectBoardField(${bn},'declarer','W')" class="btn-tog${s.declarer==='W'?' active':''}" data-bn="${bn}" data-field="declarer" data-val="W">W</button>
+              </div>
+            </div>
+
+            <!-- Tricks selector -->
+            <div style="display:flex;gap:6px;flex-direction:column">
+              <label style="font-size:.7rem;color:#aaa;font-weight:bold">Tricks</label>
+              <select id="trk-${bn}" class="ber-select" style="width:64px;padding:6px;border:1px solid #d0d7de;border-radius:4px">${tricksOptions()}</select>
+              <div style="font-size:.65rem;color:#aaa">(optional)</div>
+            </div>
+
+            <!-- Submit and Passed out stacked -->
+            <div style="display:flex;gap:4px;flex-direction:column">
+              <button class="btn btn-primary" style="padding:6px 12px;font-size:.85rem;border:none;border-radius:4px;background:#0969da;color:#fff;cursor:pointer;font-weight:500"
+                onclick="submitBoardScore(${bn})">Submit</button>
+              <button class="btn" style="padding:6px 12px;font-size:.85rem;border:1px solid #d0d7de;border-radius:4px;background:#fff;color:#000;cursor:pointer"
+                onclick="submitPassedOut(${bn})">Passed out</button>
+            </div>
           </div>
           <div id="bmsg-${bn}" class="ber-msg"></div>
         </div>`;
@@ -687,40 +1274,58 @@ function boardMsg(bn, html) {
 
 async function submitBoardScore(bn) {
   const s      = boardSel[bn] || {};
-  const levelEl  = document.getElementById(`lvl-${bn}`);
   const tricksEl = document.getElementById(`trk-${bn}`);
-  if (!levelEl || !tricksEl) { alert('Board form not found — try refreshing.'); return; }
+  if (!tricksEl) { alert('Board form not found — try refreshing.'); return; }
 
-  const level  = parseInt(levelEl.value);
+  const level  = parseInt(s.level);
   const tricks = parseInt(tricksEl.value);
 
   boardMsg(bn, '');
 
-  if (!level || !s.suit || !s.declarer) {
-    boardMsg(bn, '<div class="alert alert-error">Select level, suit, and declarer first.</div>');
+  // Simple tournaments allow saving just the tricks, but a contract needs all three parts
+  const anyContract = level || s.suit || s.declarer;
+  if ((state.tournamentType !== 'simple' || anyContract) && (!level || !s.suit || !s.declarer)) {
+    const missing = [!level && 'level', !s.suit && 'suit', !s.declarer && 'declarer'].filter(Boolean).join(', ');
+    boardMsg(bn, `<div class="alert alert-error">Select ${missing} before submitting.</div>`);
     return;
   }
 
   try {
-    const body = {
-      boardNumber: bn, contractLevel: level, contractStrain: s.suit,
-      doubledState: s.doubled || 'undoubled', declarerDirection: s.declarer
-    };
+    const body = { boardNumber: bn };
+    if (level) body.contractLevel = level;
+    if (s.suit) body.contractStrain = s.suit;
+    if (s.doubled) body.doubledState = s.doubled;
+    if (s.declarer) body.declarerDirection = s.declarer;
     // Only include trickDelta if tricks are provided
     if (!isNaN(tricks)) {
+      body.tricksTaken = tricks;
+    }
+    if (!isNaN(tricks) && level) {
       body.trickDelta = tricks - (level + 6);
     }
+    if (Object.keys(body).length === 1) {
+      boardMsg(bn, '<div class="alert alert-error">Enter seating, a contract, or tricks before saving.</div>');
+      return;
+    }
+    if (!(await saveSeatingForScore(bn))) return;
     // For non-RunningDummy, include round and table; for RunningDummy, omit them (server finds them)
     if (state.tournamentType !== 'running-dummy') {
       body.roundNumber = state.currentRound;
-      body.tableNumber = state.currentTable;
+      body.tableNumber = state.tournamentType === 'simple' ? simpleTable() : state.currentTable;
     }
-    const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results`, {
-      method: 'POST',
+    const method = s.boardResultId ? 'PATCH' : 'POST';
+    const url = s.boardResultId
+      ? `/tournaments/${state.tournamentId}/board-results/${s.boardResultId}`
+      : `/tournaments/${state.tournamentId}/board-results`;
+    const res = await apiFetch(url, {
+      method,
       body: JSON.stringify(body)
     });
     if (res.error) { boardMsg(bn, `<div class="alert alert-error">${res.error.message}</div>`); return; }
     delete boardSel[bn];
+    if (editingBoard === bn) editingBoard = null;
+    if (!s.boardResultId) handDraft = null;
+    await loadWhere();
     await loadMyScores();
   } catch(err) {
     boardMsg(bn, '<div class="alert alert-error">Network error — check the server is running.</div>');
@@ -730,18 +1335,25 @@ async function submitBoardScore(bn) {
 async function submitPassedOut(bn) {
   boardMsg(bn, '');
   try {
+    if (!(await saveSeatingForScore(bn))) return;
     const body = { boardNumber: bn, passedOut: true };
     // For non-RunningDummy, include round and table; for RunningDummy, omit them (server finds them)
     if (state.tournamentType !== 'running-dummy') {
       body.roundNumber = state.currentRound;
-      body.tableNumber = state.currentTable;
+      body.tableNumber = state.tournamentType === 'simple' ? simpleTable() : state.currentTable;
     }
-    const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results`, {
-      method: 'POST',
+    const editId = boardSel[bn] && boardSel[bn].boardResultId;
+    const res = await apiFetch(editId
+      ? `/tournaments/${state.tournamentId}/board-results/${editId}`
+      : `/tournaments/${state.tournamentId}/board-results`, {
+      method: editId ? 'PATCH' : 'POST',
       body: JSON.stringify(body)
     });
     if (res.error) { boardMsg(bn, `<div class="alert alert-error">${res.error.message}</div>`); return; }
     delete boardSel[bn];
+    if (editingBoard === bn) editingBoard = null;
+    if (!editId) handDraft = null;
+    await loadWhere();
     await loadMyScores();
   } catch(err) {
     boardMsg(bn, '<div class="alert alert-error">Network error — check the server is running.</div>');
@@ -764,6 +1376,7 @@ async function updateTricks(boardResultId, bn) {
       body: JSON.stringify(body)
     });
     if (res.error) { boardMsg(bn, `<div class="alert alert-error">${res.error.message}</div>`); return; }
+    await loadWhere();
     await loadMyScores();
   } catch(err) {
     boardMsg(bn, '<div class="alert alert-error">Network error — check the server is running.</div>');
@@ -773,7 +1386,7 @@ async function updateTricks(boardResultId, bn) {
 async function confirmBoardScore(brId) {
   const res = await apiFetch(`/tournaments/${state.tournamentId}/board-results/${brId}/confirm`,
     { method: 'POST', body: JSON.stringify({ decision: 'confirm' }) });
-  if (!res.error) loadMyScores();
+  if (!res.error) { await loadWhere(); await loadMyScores(); await loadStandings(); }
 }
 
 async function disputeBoardScore(brId) {
@@ -784,6 +1397,72 @@ async function disputeBoardScore(brId) {
 }
 
 // ── My Scores tab ─────────────────────────────────────────────────────────────
+
+// ── SimPairs commentary per hand ──────────────────────────────────────────────
+
+const commentaryCache = {};      // 'sp_X:board' -> { commentary, dealString }
+const openCommentary = new Set(); // boardResultIds with commentary expanded
+
+async function toggleCommentary(brId, simPairsId, boardNumber) {
+  if (openCommentary.has(brId)) {
+    openCommentary.delete(brId);
+  } else {
+    const key = `${simPairsId}:${boardNumber}`;
+    if (!commentaryCache[key]) {
+      const res = await apiFetch(`/sim-pairs/${simPairsId}/boards/${boardNumber}`);
+      if (res.error) return;
+      commentaryCache[key] = { commentary: res.data.commentary, dealString: res.data.dealString };
+    }
+    openCommentary.add(brId);
+  }
+  loadMyScores();
+}
+
+// Deal "N:S.H.D.C E... S... W..." as four short lines
+function dealLinesHtml(dealString) {
+  if (!dealString || dealString.indexOf(':') < 0) return '';
+  const order = ['N', 'E', 'S', 'W'];
+  const first = order.indexOf(dealString[0].toUpperCase());
+  const hands = dealString.slice(2).trim().split(/\s+/);
+  const bySeat = {};
+  hands.forEach((hand, i) => { bySeat[order[(first + i) % 4]] = hand.split('.'); });
+  const symbols = ['♠', '♥', '♦', '♣'];
+  const colors = ['#e0e0e0', '#ff6b81', '#ff6b81', '#e0e0e0'];
+  return order.map(seat => `<div style="font-family:monospace;font-size:.82rem"><b>${seat}</b> ${
+    (bySeat[seat] || []).map((cards, i) => `<span style="color:${colors[i]}">${symbols[i]}</span>${(cards || '—').replace(/T/g, '10')}`).join(' ')
+  }</div>`).join('');
+}
+
+// Commentary text without the leading hand diagram, with the PDF's [ ] { } shown as suit symbols
+function cleanCommentary(text) {
+  const lines = String(text || '').split('\n');
+  const proseStart = Math.max(0, lines.findIndex(line => /^[A-Za-z]{2}/.test(line.trim())));
+  return lines.slice(proseStart).join('\n').trim()
+    .replace(/\[/g, '♠').replace(/\]/g, '♥').replace(/\{/g, '♦').replace(/\}/g, '♣');
+}
+
+function commentaryHtml(entry) {
+  if (!entry) return '';
+  return `<div style="margin-top:8px;padding:10px;background:#16213e;color:#e0e0e0;border-radius:6px">
+    ${dealLinesHtml(entry.dealString)}
+    <div style="margin-top:${entry.dealString ? 8 : 0}px;font-size:.82rem;line-height:1.6;white-space:pre-wrap">${escHtml(cleanCommentary(entry.commentary))}</div>
+  </div>`;
+}
+
+// SimPairs: matchpoints and percentage against the other scores recorded for this hand
+function simPairsRow(sp) {
+  if (!sp) return '';
+  const fmt = mp => Number.isInteger(mp) ? mp : mp.toFixed(1);
+  const value = sp.mine
+    ? `<b>${fmt(sp.mine.matchpoints)}</b> of ${sp.top} MP · <b>${sp.mine.percentage.toFixed(1)}%</b> (${sp.mySide})`
+    : `NS ${fmt(sp.nsMatchpoints)} MP · ${sp.nsPercentage.toFixed(1)}% · EW ${fmt(sp.ewMatchpoints)} MP · ${sp.ewPercentage.toFixed(1)}% (top ${sp.top})`;
+  return `<div class="info-row"><span class="key">SimPairs</span><span>${value}</span></div>
+    <div class="info-row"><span class="key"></span><span style="font-size:.75rem;color:#8b949e">Compared with ${sp.comparedScores} score${sp.comparedScores === 1 ? '' : 's'}</span></div>`;
+}
+
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 async function loadMyScores() {
   const tid = state.tournamentId;
@@ -799,25 +1478,32 @@ async function loadMyScores() {
   }
 
   el.innerHTML = state.myScores.map(r => {
-    const isPassedOut = r.contractStrain === 'P';
-    const contract = isPassedOut
-      ? 'Passed out'
-      : `${r.contractLevel||'?'}${suitHtml(r.contractStrain)} by ${r.declarerDirection||'?'}${r.doubledState!=='undoubled'?' ('+r.doubledState+')':''}`;
-    const score = r.calculatedRawScore !== null
-      ? (r.calculatedRawScore >= 0 ? `NS +${r.calculatedRawScore}` : `EW +${Math.abs(r.calculatedRawScore)}`)
-      : (isPassedOut ? 'Both 0' : '—');
+    const contract = contractScoreLabel(r);
+    const score = rawScoreLabel(r);
     const badgeClass = {
       confirmed:'badge-confirmed', pending_confirmation:'badge-pending',
       disputed:'badge-disputed', entered:'badge-entered'
     }[r.status] || 'badge-entered';
+    const canEdit = r.status === 'pending_confirmation' && r.enteredByPlayerId === state.playerId;
+    const canConfirm = state.tournamentType === 'simple' && r.status === 'pending_confirmation';
     return `
       <div class="board-item">
         <div class="header">
-          <div class="title">Round ${r.roundNumber} · Hand ${r.boardNumber}</div>
-          <span class="badge ${badgeClass}">${r.status.replace('_',' ')}</span>
+          <div class="title">${state.tournamentType === 'simple' ? '' : `Round ${r.roundNumber} · `}Hand ${r.boardNumber}${state.tournamentType === 'simple' && state.numberOfTables > 1 ? ` · Table ${r.tableNumber}` : ''}</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="badge ${badgeClass}">${r.status.replace('_',' ')}</span>
+            ${canConfirm ? `<button class="btn btn-sm btn-confirm" onclick="confirmBoardScore('${r.boardResultId}')">Confirm</button>` : ''}
+            ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="editScore(${r.boardNumber}, ${r.tableNumber})">Edit</button>` : ''}
+          </div>
         </div>
+        <div class="info-row"><span class="key">NS</span><span>${escHtml(r.sides?.NS || '—')}</span></div>
+        <div class="info-row"><span class="key">EW</span><span>${escHtml(r.sides?.EW || '—')}</span></div>
         <div class="info-row"><span class="key">Contract</span><span>${contract}</span></div>
         <div class="info-row"><span class="key">Score</span><span>${score}</span></div>
+        ${simPairsRow(r.simPairs)}
+        ${r.commentary ? `
+          <button class="btn btn-sm" style="margin-top:6px" onclick="toggleCommentary('${r.boardResultId}', '${r.commentary.simPairsId}', ${r.commentary.boardNumber})">${openCommentary.has(r.boardResultId) ? 'Hide commentary' : 'Commentary'}</button>
+          <div id="comm-${r.boardResultId}">${openCommentary.has(r.boardResultId) ? commentaryHtml(commentaryCache[`${r.commentary.simPairsId}:${r.commentary.boardNumber}`]) : ''}</div>` : ''}
       </div>`;
   }).join('');
 
@@ -876,7 +1562,7 @@ async function loadChart() {
 
   el.innerHTML = `
     <div class="chart-round-label">
-      Round ${roundNumber}
+      ${state.tournamentType === 'simple' ? `Hand ${tables[0]?.boards?.[0] ?? roundNumber}` : `Round ${roundNumber}`}
       <span style="background:${statusColor}22;color:${statusColor};border-radius:4px;padding:2px 8px;font-size:.72rem;font-weight:700;margin-left:6px;">${statusLabel}</span>
     </div>
     ${tables.map(t => {
@@ -986,7 +1672,11 @@ function handleEvent(event) {
   if (event.type === 'round.opened' || event.type === 'movement.published') { loadWhere(); loadChart(); }
   if (event.type === 'standings.updated') loadStandings();
   if (event.type === 'board_result.confirmed' || event.type === 'board_result.entered' ||
-      event.type === 'board_result.confirmation_requested') loadMyScores();
+      event.type === 'board_result.confirmation_requested') {
+    loadWhere();
+    loadMyScores();
+    loadStandings();
+  }
 }
 
 function startPolling() {

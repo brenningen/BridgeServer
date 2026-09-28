@@ -60,18 +60,26 @@ router.get('/:tournamentId/my-standing', requirePlayer, function myStanding(req,
 router.get('/:tournamentId/standings/history', function standingsHistory(req, res) {
   const db = getDb();
   const tid = parseInt(req.params.tournamentId.replace('t_', ''));
+  const tournament = db.prepare('SELECT id FROM tournaments WHERE id = ?').get(tid);
+  if (!tournament) return res.sendError('not_found', 'Tournament not found.', undefined, 404);
 
-  // Return per-round snapshots by computing standings up to each round
   const rounds = db.prepare(
     "SELECT round_number FROM rounds WHERE tournament_id = ? AND status IN ('open','closed') ORDER BY round_number"
   ).all(tid);
 
-  // For simplicity, return current standings labeled with the latest round
   const current = recalculateStandings(tid);
-  const latestRound = rounds.length > 0 ? rounds[rounds.length - 1].round_number : 0;
+  const currentPositions = Object.fromEntries(current.map(row => [row.entryId, row.rank]));
+  const snapshots = rounds.map(round => ({
+    roundNumber: round.round_number,
+    rows: recalculateStandings(tid, round.round_number).map(row => ({
+      ...row,
+      currentPosition: currentPositions[row.entryId] || null
+    }))
+  }));
 
   return res.sendData({
-    snapshots: [{ roundNumber: latestRound, rows: current }]
+    snapshots,
+    current
   });
 });
 

@@ -1,20 +1,38 @@
 // src/services/scoring.js
 // Calculates raw bridge scores from contract parameters.
 
+// Standard duplicate vulnerability, repeating every 16 boards.
+const VULNERABILITY_CYCLE = ['None', 'NS', 'EW', 'Both', 'NS', 'EW', 'Both', 'None',
+  'EW', 'Both', 'None', 'NS', 'Both', 'None', 'NS', 'EW'];
+
+function getBoardVulnerability(boardNumber) {
+  const n = parseInt(boardNumber);
+  if (!(n >= 1)) return 'None';
+  return VULNERABILITY_CYCLE[(n - 1) % 16];
+}
+
+function isDeclarerVulnerable(boardNumber, declarerDirection) {
+  const vul = getBoardVulnerability(boardNumber);
+  const side = declarerDirection === 'N' || declarerDirection === 'S' ? 'NS' : 'EW';
+  return vul === 'Both' || vul === side;
+}
+
 // Returns the raw score for NS given contract details.
 // trickDelta: tricks made minus tricks bid (positive = made, negative = down)
-function calculateRawScore(contractLevel, contractStrain, doubledState, declarerDirection, trickDelta) {
+// boardNumber decides vulnerability; without it the board is scored non-vulnerable.
+function calculateRawScore(contractLevel, contractStrain, doubledState, declarerDirection, trickDelta, boardNumber) {
   const isNS = declarerDirection === 'N' || declarerDirection === 'S';
-  const sign = trickDelta >= 0 ? 1 : -1;
+  const vulnerable = isDeclarerVulnerable(boardNumber, declarerDirection);
+  const doubled = doubledState || 'undoubled';
 
   let score = 0;
 
   if (trickDelta >= 0) {
     // Contract made
-    score = calculateMadeScore(contractLevel, contractStrain, doubledState, trickDelta);
+    score = calculateMadeScore(contractLevel, contractStrain, doubled, trickDelta, vulnerable);
   } else {
     // Contract down
-    score = -calculateDownScore(contractLevel, contractStrain, doubledState, -trickDelta);
+    score = -calculateDownScore(doubled, -trickDelta, vulnerable);
   }
 
   // score is positive = declarer side wins that many points
@@ -23,10 +41,8 @@ function calculateRawScore(contractLevel, contractStrain, doubledState, declarer
   return nsScore;
 }
 
-function calculateMadeScore(level, strain, doubled, overtricks) {
+function calculateMadeScore(level, strain, doubled, overtricks, vulnerable) {
   const perTrick = strainTrickValue(strain);
-  const isMinor = strain === 'C' || strain === 'D';
-  const isMajor = strain === 'H' || strain === 'S';
   const isNT = strain === 'N';
 
   let trickScore = 0;
@@ -46,14 +62,14 @@ function calculateMadeScore(level, strain, doubled, overtricks) {
 
   let bonus = 0;
   if (isGameLevel) {
-    bonus = 300; // game not vulnerable (simplified - no vulnerability in this MVP)
+    bonus = vulnerable ? 500 : 300;
   } else {
     bonus = 50; // part score
   }
 
-  // Slam bonus (simplified, non-vulnerable)
-  if (level === 6) bonus += 500;
-  if (level === 7) bonus += 1000;
+  // Slam bonus
+  if (level === 6) bonus += vulnerable ? 750 : 500;
+  if (level === 7) bonus += vulnerable ? 1500 : 1000;
 
   // Doubled/redoubled insult bonus
   let insult = 0;
@@ -64,11 +80,10 @@ function calculateMadeScore(level, strain, doubled, overtricks) {
   let overtrickScore = 0;
   if (doubled === 'undoubled') {
     overtrickScore = overtricks * perTrick;
-    if (isNT) overtrickScore += 0; // NT overtricks same as undoubled
   } else if (doubled === 'doubled') {
-    overtrickScore = overtricks * 100; // non-vul doubled overtricks
+    overtrickScore = overtricks * (vulnerable ? 200 : 100);
   } else {
-    overtrickScore = overtricks * 200; // non-vul redoubled overtricks
+    overtrickScore = overtricks * (vulnerable ? 400 : 200);
   }
 
   return trickScore + bonus + insult + overtrickScore;
@@ -81,21 +96,18 @@ function strainTrickValue(strain) {
   return 30;
 }
 
-function calculateDownScore(level, strain, doubled, down) {
-  // Non-vulnerable undertricks (simplified)
+function calculateDownScore(doubled, down, vulnerable) {
   if (doubled === 'undoubled') {
-    return down * 50;
-  } else if (doubled === 'doubled') {
-    // 100, 300, 500, 500, ...
-    if (down === 1) return 100;
-    if (down === 2) return 300;
-    return 300 + (down - 2) * 300;
-  } else {
-    // redoubled
-    if (down === 1) return 200;
-    if (down === 2) return 600;
-    return 600 + (down - 2) * 600;
+    return down * (vulnerable ? 100 : 50);
   }
+  // Doubled: non-vul 100, 300, 500, then +300 each; vul 200, 500, then +300 each
+  let penalty;
+  if (vulnerable) {
+    penalty = 200 + (down - 1) * 300;
+  } else {
+    penalty = down === 1 ? 100 : down === 2 ? 300 : 500 + (down - 3) * 300;
+  }
+  return doubled === 'redoubled' ? penalty * 2 : penalty;
 }
 
 // Calculate matchpoints for a set of NS scores on the same board.
@@ -124,4 +136,4 @@ function calculateMatchpoints(scores) {
   return results;
 }
 
-module.exports = { calculateRawScore, calculateMatchpoints };
+module.exports = { calculateRawScore, calculateMatchpoints, getBoardVulnerability };

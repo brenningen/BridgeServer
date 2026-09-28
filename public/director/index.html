@@ -46,6 +46,8 @@
     .nav-item:hover { color: #e0e0e0; }
 
     .main { padding: 20px; max-width: 960px; margin: 0 auto; }
+    /* The Scores list has many columns: let it use the full window width */
+    .main:has(#panel-scores.active), .main.wide { max-width: 1600px; }
 
     .panel { display: none; }
     .panel.active { display: block; }
@@ -71,6 +73,15 @@
     th { text-align: left; padding: 8px 10px; color: #8b949e; border-bottom: 1px solid #30363d; font-size: .75rem; text-transform: uppercase; font-weight: 600; }
     td { padding: 8px 10px; border-bottom: 1px solid #21262d; }
     tr:last-child td { border-bottom: none; }
+    /* Scores list: one line per result, a gap between hands */
+    .scores-table td { white-space: nowrap; border-bottom: none; padding: 4px 10px; }
+    .scores-table tr.hand-start td { border-top: 1px solid #30363d; padding-top: 12px; }
+    .scores-table td a { color: #58a6ff; text-decoration: none; font-weight: 600; }
+    .score-actions { text-align: right; }
+    .icon-btn { background: none; border: none; cursor: pointer; font-size: .95rem; padding: 0 3px; }
+    .status-icon { display: inline-block; min-width: 1.2em; text-align: center; margin-right: 4px; }
+    .status-open { color: #d29922; font-weight: 700; }
+    .status-disputed { color: #f85149; }
 
     .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: .75rem; font-weight: 600; }
     .badge-green { background: #1a7f37; color: #fff; }
@@ -223,6 +234,7 @@
             <select id="t-type" onchange="onTournamentTypeChange()">
               <option value="pairs">Pairs</option>
               <option value="individual">Individual</option>
+              <option value="simple">Simple (manual tables)</option>
               <option value="running-dummy">Running Dummy (7 players)</option>
             </select>
           </div>
@@ -237,6 +249,11 @@
             <label>SimPairs Tournament *</label>
             <select id="t-simpairs-id" onchange="onSimPairsSelected()"><option value="">— select —</option></select>
           </div>
+        </div>
+
+        <div class="form-group" id="t-simple-group" style="display:none">
+          <label>Number of Tables *</label>
+          <input type="number" id="t-simple-tables" value="1" min="1" />
         </div>
 
         <!-- SimPairs movement planner (shown when format=simpairs) -->
@@ -374,7 +391,7 @@
         </div>
 
         <div class="card">
-          <h3>Generate Movement</h3>
+          <h3>Movement and Manual Seating</h3>
           <div id="movement-msg"></div>
           <div id="movement-type-selector">
             <div class="form-group">
@@ -389,7 +406,7 @@
           </div>
           <div id="running-dummy-info" style="display:none;padding:12px;background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;margin-bottom:12px;font-size:.85rem;color:#586069">
             <b style="color:#1f6feb">Running Dummy Tournament</b><br>
-            Movement is <b>auto-generated as play progresses</b>. When players enter bids on one table, the system suggests the next round's setup.
+            Movement generation is optional. Players publish who is playing each hand, and the director starts the hand from the round controls.
           </div>
           <div id="manual-mvmt-controls" style="display:none">
             <div class="two-col">
@@ -417,14 +434,14 @@
             <div style="font-size:.78rem;color:#8b949e;margin-bottom:6px">Select a movement configuration:</div>
             <div class="sugg-wrap" id="sp-mvmt-sugg-rows"></div>
           </div>
-          <p id="movement-help-text" style="font-size:.85rem;color:#8b949e;margin-bottom:8px">Uses all checked-in entries automatically.</p>
+          <p id="movement-help-text" style="font-size:.85rem;color:#8b949e;margin-bottom:8px">Movement generation is optional. Players can publish the seating for each table and hand from the player app.</p>
           <div id="movement-buttons" class="round-controls">
-            <button class="btn btn-primary" onclick="generateMovement()">Generate Movement</button>
+            <button class="btn btn-primary" onclick="generateMovement()">Generate Movement (Optional)</button>
             <button class="btn btn-secondary" onclick="publishMovement()">Publish to Players</button>
           </div>
           <div id="running-dummy-buttons" style="display:none" class="round-controls">
             <button class="btn btn-primary" onclick="generateRunningDummyMovement()">Pre-generate 7 Rounds (Optional)</button>
-            <p style="font-size:.8rem;color:#8b949e;margin:8px 0 0">Not required — rounds generate automatically when play begins.</p>
+            <p style="font-size:.8rem;color:#8b949e;margin:8px 0 0">Not required — players can publish each hand assignment from the player app.</p>
           </div>
         </div>
 
@@ -530,6 +547,7 @@
               <option value="adjusted">Adjusted</option>
             </select>
             <button class="btn btn-secondary btn-sm" onclick="loadScores()">Filter</button>
+            <button class="btn btn-secondary btn-sm" id="scores-order-btn" onclick="toggleScoresOrder()">⇅ Oldest first</button>
           </div>
           <div id="scores-list"><div class="empty">Loading...</div></div>
         </div>
@@ -546,6 +564,7 @@
             <button class="btn btn-secondary btn-sm" onclick="loadDirectorStandings()">Refresh</button>
           </div>
           <div id="director-standings-table"></div>
+          <div id="director-round-standings" style="margin-top:24px"></div>
         </div>
       </div>
     </div>
@@ -823,9 +842,19 @@ async function createTournament() {
 
   const tournamentType = document.getElementById('t-type').value;
   const scoringFormat  = document.getElementById('t-format').value;
-  let numberOfRounds, boardsPerRound, totalBoards, simPairsTournamentId, movementTypeOverride;
+  let numberOfRounds, boardsPerRound, numberOfTables, totalBoards, simPairsTournamentId, movementTypeOverride;
 
-  if (tournamentType === 'running-dummy') {
+  if (tournamentType === 'simple') {
+    numberOfRounds = 1;
+    boardsPerRound = 1;
+    numberOfTables = parseInt(document.getElementById('t-simple-tables').value);
+    if (!numberOfTables || numberOfTables < 1) { showAlert('create-tournament-msg', 'Number of tables must be at least 1.', 'error'); return; }
+    if (scoringFormat === 'simpairs') {
+      const spId = document.getElementById('t-simpairs-id').value;
+      if (!spId) { showAlert('create-tournament-msg', 'Select a SimPairs tournament.', 'error'); return; }
+      simPairsTournamentId = spId;
+    }
+  } else if (tournamentType === 'running-dummy') {
     numberOfRounds = 7;
     boardsPerRound = parseInt(document.getElementById('t-bpr').value) || 3;
     // RunningDummy can use duplicate or simpairs
@@ -856,6 +885,7 @@ async function createTournament() {
     scoringFormat,
     numberOfRounds,
     boardsPerRound,
+    numberOfTables,
     totalBoards,
     confirmationRequired: document.getElementById('t-confirm').checked
   };
@@ -872,15 +902,18 @@ async function createTournament() {
 }
 
 function onTournamentTypeChange() {
-  // Type (pairs/individual) doesn't change the form structure; format does
+  const isSimple = document.getElementById('t-type').value === 'simple';
+  document.getElementById('t-simple-group').style.display = isSimple ? '' : 'none';
+  document.getElementById('t-manual-group').style.display = isSimple ? 'none' : '';
   onTournamentFormatChange();
 }
 
 function onTournamentFormatChange() {
   const isSp = document.getElementById('t-format').value === 'simpairs';
+  const isSimple = document.getElementById('t-type').value === 'simple';
   document.getElementById('t-simpairs-group').style.display = isSp ? '' : 'none';
-  document.getElementById('t-sp-planner').style.display = isSp ? '' : 'none';
-  document.getElementById('t-manual-group').style.display = isSp ? 'none' : '';
+  document.getElementById('t-sp-planner').style.display = isSp && !isSimple ? '' : 'none';
+  document.getElementById('t-manual-group').style.display = isSp || isSimple ? 'none' : '';
   if (isSp) populateSimPairsSelect();
 }
 
@@ -919,9 +952,9 @@ function calcSpSuggestions(numPlayers, totalSimHands, maxHands, format) {
   const T        = (maxHands && maxHands > 0 && maxHands < totalSimHands) ? maxHands : totalSimHands;
   // Pairs: 2 players/table → numTables = floor(N/2).  Individual: 4 players/table → floor(N/4)
   const numTables = isPairs ? Math.floor(numPlayers / 2) : Math.floor(numPlayers / 4);
-  if (numTables < 1 || T < 2) return [];
+  if (numTables < 1 || T < 1) return [];
   const suggs = [];
-  for (const bpr of [2, 3, 4, 5]) {
+  for (const bpr of [1, 2, 3, 4, 5]) {
     const maxRounds = Math.floor(T / bpr);
     if (maxRounds < 1) continue;
     const rounds      = Math.min(numTables, maxRounds);
@@ -1011,6 +1044,19 @@ async function updateSpMvmtHelper() {
     document.getElementById('manual-mvmt-controls').style.display = 'none';
     document.getElementById('sp-mvmt-planner').style.display = 'none';
     document.getElementById('manual-assign-card').style.display = 'none';
+    return;
+  }
+  if (t.tournamentType === 'simple') {
+    document.getElementById('movement-type-selector').style.display = 'none';
+    document.getElementById('running-dummy-info').style.display = 'none';
+    document.getElementById('movement-buttons').style.display = 'none';
+    document.getElementById('running-dummy-buttons').style.display = 'none';
+    document.getElementById('manual-mvmt-controls').style.display = 'none';
+    document.getElementById('sp-mvmt-planner').style.display = 'none';
+    document.getElementById('manual-assign-card').style.display = '';
+    document.querySelector('#manual-assign-card h3').textContent = 'Adjust Table Seating';
+    document.getElementById('movement-help-text').textContent = 'Players choose tables, N/S and E/W seating, and enter scores from the player app. The director can adjust seating here.';
+    loadSimpleManualAssignment(t.numberOfTables || 1);
     return;
   }
   // Show standard controls for non-RunningDummy
@@ -1430,10 +1476,68 @@ async function loadManualAssignment() {
   const el = document.getElementById('manual-assign-grid');
   if (!el) return;
   if (!rounds || rounds.length === 0) {
-    el.innerHTML = '<div class="empty">No movement generated yet. Click "Generate Movement" first.</div>';
+    el.innerHTML = '<div class="empty">No generated movement. Players can publish table seating from the player app.</div>';
     return;
   }
   el.innerHTML = renderManualGrid(rounds, manualEntryCache);
+}
+
+async function loadSimpleManualAssignment(numberOfTables) {
+  const tid = currentTournamentId;
+  const [movementData, entriesData] = await Promise.all([
+    dirFetch(`/tournaments/${tid}/movement`),
+    dirFetch(`/tournaments/${tid}/entries?checkInStatus=checked_in`)
+  ]);
+  const rounds = movementData.data?.rounds || [];
+  const entries = entriesData.data || [];
+  const grid = document.getElementById('manual-assign-grid');
+  if (!grid) return;
+  const round = rounds.find(item => item.status === 'open') || rounds[0];
+  if (!round) {
+    grid.innerHTML = '<div class="empty">Open a round first, then refresh this seating panel.</div>';
+    return;
+  }
+
+  const entryOptions = selected => '<option value="">— unassigned —</option>' + entries.map(entry =>
+    `<option value="${entry.entryId}"${entry.entryId === selected ? ' selected' : ''}>${esc(entry.displayName || entry.entryId)}</option>`
+  ).join('');
+  const seats = ['N', 'S', 'E', 'W'];
+  const tables = [];
+  for (let tableNumber = 1; tableNumber <= numberOfTables; tableNumber++) {
+    const table = round.tables.find(item => item.tableNumber === tableNumber);
+    const boardNumber = table?.boardStart || 1;
+    const selectedSeats = Object.fromEntries((table?.seats || []).map(seat => [seat.seat, seat.entryId || '']));
+    tables.push(`<div style="padding:10px 0;border-bottom:1px solid #30363d">
+      <div style="font-weight:700;color:#58a6ff;margin-bottom:6px">Table ${tableNumber} · Hand ${boardNumber}</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">
+        ${seats.map(seat => `<label style="font-size:.78rem">${seat}
+          <select id="simple-seat-${tableNumber}-${seat}" style="width:100%;margin-top:3px;background:#0d1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:5px">
+            ${entryOptions(selectedSeats[seat])}
+          </select>
+        </label>`).join('')}
+      </div>
+      <button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="saveSimpleTableSeating(${round.roundNumber},${boardNumber},${tableNumber})">Save Table ${tableNumber}</button>
+    </div>`);
+  }
+  grid.innerHTML = `<p style="font-size:.85rem;color:#8b949e">Round ${round.roundNumber} (${round.status}). Select the four seats for each table.</p>${tables.join('')}`;
+}
+
+async function saveSimpleTableSeating(roundNumber, boardNumber, tableNumber) {
+  const seats = ['N', 'S', 'E', 'W'].map(seat => ({
+    seat,
+    entryId: document.getElementById(`simple-seat-${tableNumber}-${seat}`).value || null
+  }));
+  const result = await dirFetch(`/tournaments/${currentTournamentId}/movement/hands`, {
+    method: 'POST',
+    body: JSON.stringify({ handNumber: roundNumber, boardNumber, tables: [{ tableNumber, seats }] })
+  });
+  if (result.error) {
+    showAlert('manual-assign-msg', result.error.message, 'error');
+    return;
+  }
+  showAlert('manual-assign-msg', `Table ${tableNumber} seating saved.`, 'success');
+  const tournament = await dirFetch(`/tournaments/${currentTournamentId}`);
+  loadSimpleManualAssignment(tournament.data?.numberOfTables || 1);
 }
 
 function buildEntryOptions(entries, selectedId) {
@@ -1535,6 +1639,7 @@ async function openRound() {
   const res = await dirFetch(`/tournaments/${tid}/rounds/${rn}/open`, { method: 'POST', body: JSON.stringify({ timerDurationSeconds: timer }) });
   if (res.error) { showAlert('round-msg', res.error.message, 'error'); return; }
   showAlert('round-msg', `Round ${rn} opened.`, 'success');
+  updateSpMvmtHelper();
 }
 
 async function closeRound() {
@@ -1633,11 +1738,31 @@ async function loadDashboard() {
 
 async function overrideResult(brId) {
   const tid = currentTournamentId;
+  const nsInput = prompt('Adjusted NS score (leave blank to keep the calculated score):');
+  const ewInput = prompt('Adjusted EW score (leave blank to keep the calculated score):');
   const reason = prompt('Reason for override:');
-  await dirFetch(`/tournaments/${tid}/director/board-results/${brId}/override`, {
+  const assignedNsScore = nsInput === null || nsInput.trim() === '' ? undefined : parseInt(nsInput, 10);
+  const assignedEwScore = ewInput === null || ewInput.trim() === '' ? undefined : parseInt(ewInput, 10);
+  if ((assignedNsScore !== undefined && Number.isNaN(assignedNsScore)) ||
+      (assignedEwScore !== undefined && Number.isNaN(assignedEwScore))) {
+    alert('Adjusted scores must be whole numbers.');
+    return;
+  }
+  const result = await dirFetch(`/tournaments/${tid}/director/board-results/${brId}/override`, {
     method: 'POST',
-    body: JSON.stringify({ status: 'adjusted', adjustmentType: 'director_ruling', reason })
+    body: JSON.stringify({ status: 'adjusted', adjustmentType: 'director_ruling', assignedNsScore, assignedEwScore, reason })
   });
+  if (result.error) { alert(result.error.message); return; }
+  loadDashboard();
+  loadScores();
+}
+
+async function deleteScore(brId) {
+  if (!confirm('Delete this score permanently?')) return;
+  const tid = currentTournamentId;
+  const result = await dirFetch(`/tournaments/${tid}/board-results/${brId}`, { method: 'DELETE' });
+  if (result.error) { alert(result.error.message); return; }
+  loadScores();
   loadDashboard();
 }
 
@@ -1657,6 +1782,16 @@ async function sendMessage() {
   document.getElementById('msg-text').value = '';
 }
 
+// Scores list order; remembered per browser
+let scoresNewestFirst = false;
+try { scoresNewestFirst = localStorage.getItem('scoresNewestFirst') === '1'; } catch (e) { /* storage unavailable */ }
+
+function toggleScoresOrder() {
+  scoresNewestFirst = !scoresNewestFirst;
+  try { localStorage.setItem('scoresNewestFirst', scoresNewestFirst ? '1' : '0'); } catch (e) { /* storage unavailable */ }
+  loadScores();
+}
+
 async function loadScores() {
   const tid = currentTournamentId;
   if (!tid) return;
@@ -1669,22 +1804,227 @@ async function loadScores() {
   if (table) qs.push(`tableNumber=${table}`);
   if (status) qs.push(`status=${status}`);
 
-  const data = await dirFetch(`/tournaments/${tid}/board-results${qs.length ? '?' + qs.join('&') : ''}`);
+  const [data, tournamentData] = await Promise.all([
+    dirFetch(`/tournaments/${tid}/board-results${qs.length ? '?' + qs.join('&') : ''}`),
+    dirFetch(`/tournaments/${tid}`)
+  ]);
+  // Simple (manual entry) tournaments have hands only, no rounds
+  const handsOnly = tournamentData.data?.tournamentType === 'simple';
+  const showSim = (data.data || []).some(r => r.simPairs);
+  const cols = (handsOnly ? 8 : 9) + (showSim ? 2 : 0);
   const list = document.getElementById('scores-list');
+  const orderBtn = document.getElementById('scores-order-btn');
+  if (orderBtn) orderBtn.textContent = scoresNewestFirst ? '⇅ Newest first' : '⇅ Oldest first';
   if (!data.data || data.data.length === 0) { list.innerHTML = '<div class="empty">No results found.</div>'; return; }
 
-  list.innerHTML = `<table>
-    <thead><tr><th>Round</th><th>Table</th><th>Board</th><th>Contract</th><th>Score (NS)</th><th>Status</th><th></th></tr></thead>
-    <tbody>${data.data.map(r => `<tr>
-      <td>${r.roundNumber}</td>
+  // Group by hand (round, then hand); tables stay in order within a hand
+  const dir = scoresNewestFirst ? -1 : 1;
+  const results = [...data.data].sort((a, b) =>
+    dir * (a.roundNumber - b.roundNumber) || dir * (a.boardNumber - b.boardNumber) || a.tableNumber - b.tableNumber);
+  const handKey = r => `${r.roundNumber}-${r.boardNumber}`;
+
+  list.innerHTML = `<div style="overflow-x:auto"><table class="scores-table">
+    <thead><tr>
+      ${handsOnly ? '' : '<th>Round</th>'}<th>Table</th><th>Hand</th><th>Players (NS) – Players (EW)</th>
+      <th>Contract</th><th>Tricks</th><th>Score</th>
+      ${showSim ? '<th>NS SimPairs</th><th>EW SimPairs</th>' : ''}<th></th>
+    </tr></thead>
+    <tbody>${results.map((r, i) => `<tr class="${i > 0 && handKey(r) !== handKey(results[i - 1]) ? 'hand-start' : ''}">
+      ${handsOnly ? '' : `<td>${r.roundNumber}</td>`}
       <td>${r.tableNumber}</td>
-      <td>${r.boardNumber}</td>
-      <td>${r.contractLevel || '?'}${r.contractStrain || ''} by ${r.declarerDirection || '?'}</td>
-      <td>${r.calculatedRawScore !== null ? r.calculatedRawScore : '—'}</td>
-      <td><span class="badge ${scoreStatusBadge(r.status)}">${r.status}</span></td>
-      <td>${r.status !== 'confirmed' && r.status !== 'adjusted' ? `<button class="btn btn-sm btn-primary" onclick="overrideResult('${r.boardResultId}')">Override</button>` : ''}</td>
-    </tr>`).join('')}</tbody>
-  </table>`;
+      <td><a href="#" onclick="viewLinkedSimBoard(${r.boardNumber}); return false" title="Open this hand in SimPairs">${r.boardNumber}</a></td>
+      <td>${esc(r.sides?.NS || '—')} <span style="color:#8b949e">–</span> ${esc(r.sides?.EW || '—')}</td>
+      <td>${contractText(r)}</td>
+      <td>${r.contractStrain === 'P' || r.tricksTaken === null || r.tricksTaken === undefined ? '' : r.tricksTaken}</td>
+      <td>${scoreText(r)}</td>
+      ${showSim ? `<td>${simPairsSide(r.simPairs, 'ns')}</td><td>${simPairsSide(r.simPairs, 'ew')}</td>` : ''}
+      <td class="score-actions">
+        ${statusIcon(r.status)}
+        ${r.commentary ? `<button class="icon-btn" title="Commentary" onclick="toggleScoreCommentary('${r.boardResultId}', '${r.commentary.simPairsId}', ${r.commentary.boardNumber})">💬</button>` : ''}
+        <button class="icon-btn" title="Edit (players, table, contract, tricks, adjusted score)" onclick="editScoreResult('${r.boardResultId}')">✏️</button>
+        <button class="icon-btn" title="Delete" onclick="deleteScore('${r.boardResultId}')">❌</button>
+      </td>
+    </tr>
+    <tr id="comm-row-${r.boardResultId}" hidden><td colspan="${cols}" style="background:#0d1117;white-space:normal"></td></tr>
+    <tr id="edit-row-${r.boardResultId}" hidden><td colspan="${cols}" style="background:#0d1117;white-space:normal"></td></tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+// ✅ confirmed (or adjusted by the director), ? otherwise
+function statusIcon(status) {
+  if (status === 'confirmed') return '<span class="status-icon" title="Confirmed">✅</span>';
+  if (status === 'adjusted') return '<span class="status-icon" title="Adjusted by the director">✅</span>';
+  const label = { pending_confirmation: 'Waiting for confirmation', disputed: 'Disputed', entered: 'Entered' }[status] || status;
+  return `<span class="status-icon status-open${status === 'disputed' ? ' status-disputed' : ''}" title="${esc(label)}">?</span>`;
+}
+
+// Standard duplicate vulnerability by hand number
+function handVulnerability(boardNumber) {
+  return ['None', 'NS', 'EW', 'Both', 'NS', 'EW', 'Both', 'None', 'EW', 'Both', 'None', 'NS', 'Both', 'None', 'NS', 'EW'][(boardNumber - 1) % 16];
+}
+
+function declarerVulnerable(r) {
+  const vul = handVulnerability(r.boardNumber);
+  const side = r.declarerDirection === 'N' || r.declarerDirection === 'S' ? 'NS' : 'EW';
+  return vul === 'Both' || vul === side;
+}
+
+// e.g. "4♥* by S (vul)": * doubled, ** redoubled, (vul) when declarer is vulnerable
+function contractText(r) {
+  if (r.contractStrain === 'P') return 'Passed out';
+  const strain = { S: '♠', H: '♥', D: '♦', C: '♣', N: 'NT' }[r.contractStrain] || '';
+  const color = ['H', 'D'].includes(r.contractStrain) ? '#ff7b72' : 'inherit';
+  const dbl = r.doubledState === 'doubled' ? '*' : r.doubledState === 'redoubled' ? '**' : '';
+  const vul = r.declarerDirection && declarerVulnerable(r) ? ' (vul)' : '';
+  return `${r.contractLevel || '?'}<span style="color:${color}">${strain}</span>${dbl} by ${r.declarerDirection || '?'}${vul}`;
+}
+
+// NS score; a director's adjusted score is shown instead, marked "adj"
+function scoreText(r) {
+  if (r.assignedNsScore !== null && r.assignedNsScore !== undefined) {
+    return `${r.assignedNsScore} <span style="color:#8b949e;font-size:.75rem" title="Adjusted by the director${r.adjustmentReason ? ': ' + esc(r.adjustmentReason) : ''}">adj</span>`;
+  }
+  return r.calculatedRawScore !== null ? r.calculatedRawScore : '—';
+}
+
+// "154 · 52.7%" for one side
+function simPairsSide(sp, side) {
+  if (!sp) return '<span style="color:#8b949e">—</span>';
+  const mp = side === 'ns' ? sp.nsMatchpoints : sp.ewMatchpoints;
+  const pct = side === 'ns' ? sp.nsPercentage : sp.ewPercentage;
+  const fmt = Number.isInteger(mp) ? mp : mp.toFixed(1);
+  return `<span title="Top ${sp.top}, compared with ${sp.comparedScores} scores">${fmt} · <b>${pct.toFixed(1)}%</b></span>`;
+}
+
+// SimPairs commentary for a played hand, opened inline under its row
+async function toggleScoreCommentary(brId, simPairsId, boardNumber) {
+  const row = document.getElementById(`comm-row-${brId}`);
+  if (!row) return;
+  if (!row.hidden) { row.hidden = true; return; }
+  const cell = row.firstElementChild;
+  cell.innerHTML = '<div class="empty">Loading...</div>';
+  row.hidden = false;
+  const res = await dirFetch(`/sim-pairs/${simPairsId}/boards/${boardNumber}`);
+  if (res.error) { cell.innerHTML = `<div class="alert alert-error">${esc(res.error.message)}</div>`; return; }
+  const b = res.data;
+  const hands = spParseDeal(b.dealString);
+  const handLine = seat => hands && hands[seat]
+    ? `<div style="font-family:monospace;font-size:.82rem"><b>${seat}</b> ${[['S', '♠'], ['H', '♥'], ['D', '♦'], ['C', '♣']].map(([suit, sym]) => `${sym}${(hands[seat][suit] || '—').replace(/T/g, '10')}`).join(' ')}</div>`
+    : '';
+  cell.innerHTML = `<div style="padding:10px 4px">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:6px">Hand ${boardNumber} · commentary</div>
+    ${['N', 'E', 'S', 'W'].map(handLine).join('')}
+    <div style="margin-top:8px;font-size:.83rem;line-height:1.7;color:#c9d1d9;white-space:pre-wrap">${esc(spCleanCommentary(b.commentary || ''))}</div>
+  </div>`;
+}
+
+// ─── Inline edit of seating, contract and tricks ─────────────────────────────
+async function editScoreResult(brId) {
+  const tid = currentTournamentId;
+  const row = document.getElementById(`edit-row-${brId}`);
+  if (!row) return;
+  if (!row.hidden) { row.hidden = true; return; }
+  const cell = row.firstElementChild;
+  cell.innerHTML = '<div class="empty">Loading...</div>';
+  row.hidden = false;
+
+  const [detail, entriesData, tournamentData] = await Promise.all([
+    dirFetch(`/tournaments/${tid}/board-results/${brId}`),
+    dirFetch(`/tournaments/${tid}/entries`),
+    dirFetch(`/tournaments/${tid}`)
+  ]);
+  const numberOfTables = tournamentData.data?.numberOfTables || 1;
+  if (detail.error) { cell.innerHTML = `<div class="alert alert-error">${esc(detail.error.message)}</div>`; return; }
+  const r = detail.data;
+  const entries = entriesData.data || [];
+  const seatOf = seat => (r.entryMappings || []).find(m => m.seat === seat)?.entryId || '';
+  const opts = (values, selected) => values.map(([v, l]) =>
+    `<option value="${v}"${String(selected ?? '') === String(v) ? ' selected' : ''}>${l}</option>`).join('');
+  const entryOpts = selected => '<option value="">— empty —</option>' + entries.map(e =>
+    `<option value="${e.entryId}"${e.entryId === selected ? ' selected' : ''}>${esc(e.displayName || e.entryId)}</option>`).join('');
+  const passed = r.contractStrain === 'P';
+  const id = f => `ed-${brId}-${f}`;
+  const field = (label, html) => `<div style="flex:1;min-width:110px"><label>${label}</label>${html}</div>`;
+
+  cell.innerHTML = `
+    <div style="padding:10px 4px">
+      <div style="font-weight:700;color:#58a6ff;margin-bottom:8px">Edit hand ${r.boardNumber}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        ${field('Table', `<select id="${id('table')}">${opts(Array.from({ length: Math.max(numberOfTables, r.tableNumber || 1) }, (_, i) => [i + 1, `Table ${i + 1}`]), r.tableNumber)}</select>`)}
+        ${['N', 'S', 'E', 'W'].map(seat => field(seat, `<select id="${id(seat)}">${entryOpts(seatOf(seat))}</select>`)).join('')}
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer">
+        <input type="checkbox" id="${id('passed')}" style="width:auto"${passed ? ' checked' : ''} onchange="toggleEditPassed('${brId}')"> Passed out
+      </label>
+      <div id="${id('contract')}" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        ${field('Level', `<select id="${id('level')}">${opts([['', '—'], ...[1,2,3,4,5,6,7].map(n => [n, n])], r.contractLevel)}</select>`)}
+        ${field('Suit', `<select id="${id('strain')}">${opts([['', '—'], ['C', '♣ Clubs'], ['D', '♦ Diamonds'], ['H', '♥ Hearts'], ['S', '♠ Spades'], ['N', 'NT']], passed ? '' : r.contractStrain)}</select>`)}
+        ${field('Doubled', `<select id="${id('doubled')}">${opts([['undoubled', '—'], ['doubled', 'X'], ['redoubled', 'XX']], r.doubledState || 'undoubled')}</select>`)}
+        ${field('Declarer', `<select id="${id('decl')}">${opts([['', '—'], ['N', 'N'], ['S', 'S'], ['E', 'E'], ['W', 'W']], r.declarerDirection)}</select>`)}
+        ${field('Tricks taken', `<select id="${id('tricks')}">${opts([['', '—'], ...Array.from({ length: 14 }, (_, n) => [n, n])], r.tricksTaken)}</select>`)}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        ${field('Adjusted score (NS) — optional', `<input type="number" step="10" id="${id('adjns')}" value="${r.assignedNsScore ?? ''}" placeholder="Use the played result">`)}
+        <div style="flex:3;min-width:200px"><label>Reason for adjustment</label><input type="text" id="${id('adjreason')}" value="${esc(r.adjustmentReason || '')}"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary btn-sm" onclick="saveScoreEdit('${brId}')">Save</button>
+        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('edit-row-${brId}').hidden = true">Cancel</button>
+      </div>
+      <div id="${id('msg')}" style="margin-top:8px"></div>
+    </div>`;
+  toggleEditPassed(brId);
+}
+
+function toggleEditPassed(brId) {
+  const passed = document.getElementById(`ed-${brId}-passed`).checked;
+  document.getElementById(`ed-${brId}-contract`).querySelectorAll('select').forEach(el => { el.disabled = passed; });
+  document.getElementById(`ed-${brId}-contract`).style.opacity = passed ? .4 : 1;
+}
+
+async function saveScoreEdit(brId) {
+  const val = f => document.getElementById(`ed-${brId}-${f}`).value;
+  const passedOut = document.getElementById(`ed-${brId}-passed`).checked;
+  const body = {
+    seats: ['N', 'S', 'E', 'W'].map(seat => ({ seat, entryId: val(seat) || null })),
+    tableNumber: parseInt(val('table')),
+    passedOut
+  };
+  // Adjusted score: set it, or remove an existing one when the field is emptied
+  const adjNs = val('adjns').trim();
+  if (adjNs !== '') body.adjustment = { nsScore: parseInt(adjNs, 10), reason: val('adjreason').trim() };
+  else body.adjustment = null;
+  if (!passedOut) {
+    Object.assign(body, {
+      contractLevel: parseInt(val('level')),
+      contractStrain: val('strain'),
+      doubledState: val('doubled'),
+      declarerDirection: val('decl'),
+      tricksTaken: parseInt(val('tricks'))
+    });
+  }
+  const result = await dirFetch(`/tournaments/${currentTournamentId}/director/board-results/${brId}`, {
+    method: 'PUT',
+    body: JSON.stringify(body)
+  });
+  if (result.error) {
+    document.getElementById(`ed-${brId}-msg`).innerHTML = `<div class="alert alert-error">${esc(result.error.message)}</div>`;
+    return;
+  }
+  loadScores();
+  loadDashboard();
+}
+
+async function viewLinkedSimBoard(boardNumber) {
+  const tournamentData = await dirFetch(`/tournaments/${currentTournamentId}`);
+  const simPairsId = tournamentData.data?.simPairsTournamentId;
+  if (!simPairsId) {
+    alert('This tournament has no linked SimPairs tournament.');
+    return;
+  }
+
+  showPanel('simpairs');
+  await spViewBoard(simPairsId, boardNumber);
 }
 
 function scoreStatusBadge(s) {
@@ -1694,7 +2034,10 @@ function scoreStatusBadge(s) {
 async function loadDirectorStandings() {
   const tid = currentTournamentId;
   if (!tid) return;
-  const data = await dirFetch(`/tournaments/${tid}/standings`);
+  const [data, historyData] = await Promise.all([
+    dirFetch(`/tournaments/${tid}/standings`),
+    dirFetch(`/tournaments/${tid}/standings/history`)
+  ]);
   const el = document.getElementById('director-standings-table');
   const rows = data.data ? data.data.rows : [];
 
@@ -1711,6 +2054,28 @@ async function loadDirectorStandings() {
       <td>${r.boardsCounted}</td>
     </tr>`).join('')}</tbody>
   </table>`;
+
+  const roundsEl = document.getElementById('director-round-standings');
+  const snapshots = historyData.data?.snapshots || [];
+  roundsEl.innerHTML = snapshots.length === 0 ? '' : `
+    <h3 style="margin:0 0 12px">Standings by Round</h3>
+    ${snapshots.map(snapshot => `
+      <div style="margin-bottom:20px;overflow-x:auto">
+        <h4 style="margin:0 0 8px">After Round ${snapshot.roundNumber}</h4>
+        <table>
+          <thead><tr><th>Round Position</th><th>Pair</th><th>Matchpoints</th><th>%</th><th>Hands</th><th>Current Position</th></tr></thead>
+          <tbody>${snapshot.rows.map(row => `
+            <tr>
+              <td style="font-weight:700;color:#58a6ff">${row.rank}</td>
+              <td>${esc(row.displayName)}</td>
+              <td>${row.matchpoints.toFixed(1)}</td>
+              <td>${row.percentage.toFixed(1)}%</td>
+              <td>${row.boardsCounted}</td>
+              <td style="font-weight:700">${row.currentPosition ?? '—'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`).join('')}`;
 }
 
 async function loadDirectorChart() {
@@ -1778,6 +2143,7 @@ function showPanel(name) {
     el.classList.toggle('active', ['tournaments','players','setup','dashboard','scores','standings','chart','simpairs'][i] === name);
   });
   document.getElementById('panel-' + name).classList.add('active');
+  document.querySelector('.main')?.classList.toggle('wide', name === 'scores');
 
   if (name === 'dashboard') loadDashboard();
   if (name === 'scores') loadScores();
@@ -1860,7 +2226,7 @@ async function importSimPairsUrl() {
   }
   const r = Array.isArray(res.data) ? res.data : [res.data];
   msgEl.innerHTML = `<div class="alert alert-success">Imported ${r.length} tournament(s): ${r.map(t =>
-    `<strong>${esc(t.name)}</strong>${t.siteName ? ` (${esc(t.siteName)}${t.externalTournamentId ? ' #' + esc(t.externalTournamentId) : ''})` : ''} — ${t.boardsImported} boards, ${t.frequencyRowsImported} freq rows`).join('; ')}</div>`;
+    `<strong>${esc(t.name)}</strong>${t.siteName ? ` (${esc(t.siteName)}${t.externalTournamentId ? ' #' + esc(t.externalTournamentId) : ''})` : ''} — ${t.boardsImported} boards, ${t.frequencyRowsImported} freq rows${t.handsFromCommentary ? ` (hands for ${t.handsFromCommentary} boards read from commentary)` : ''}`).join('; ')}</div>`;
   ['sp-url-name','sp-url-page','sp-url-csv','sp-url-pbn','sp-url-commentary','sp-url-sessionid','sp-url-date','sp-url-sitename','sp-url-extid']
     .forEach(id => { document.getElementById(id).value = ''; });
   loadSimPairs();
@@ -1909,7 +2275,7 @@ async function importSimPairsFile() {
     return;
   }
   const t = res.data;
-  msgEl.innerHTML = `<div class="alert alert-success">Imported "<strong>${esc(t.name)}</strong>"${t.siteName ? ` from ${esc(t.siteName)}` : ''}${t.externalTournamentId ? ` #${esc(t.externalTournamentId)}` : ''} — ${t.boardsImported} boards, ${t.frequencyRowsImported} frequency rows${t.boardsWithCommentary ? `, ${t.boardsWithCommentary} boards with commentary` : ''}.</div>`;
+  msgEl.innerHTML = `<div class="alert alert-success">Imported "<strong>${esc(t.name)}</strong>"${t.siteName ? ` from ${esc(t.siteName)}` : ''}${t.externalTournamentId ? ` #${esc(t.externalTournamentId)}` : ''} — ${t.boardsImported} boards, ${t.frequencyRowsImported} frequency rows${t.boardsWithCommentary ? `, ${t.boardsWithCommentary} boards with commentary` : ''}${t.handsFromCommentary ? ` — hands for ${t.handsFromCommentary} boards read from the commentary` : ''}.</div>`;
   ['sp-file-name','sp-file-sessionid','sp-file-date','sp-file-sitename','sp-file-extid'].forEach(id => { document.getElementById(id).value = ''; });
   ['sp-file-csv','sp-file-pbn','sp-file-commentary'].forEach(id => { document.getElementById(id).value = ''; });
   loadSimPairs();

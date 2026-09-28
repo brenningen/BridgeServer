@@ -23,17 +23,91 @@ router.get('/:tournamentId/me', requirePlayer, function getMe(req, res) {
   `).get(req.playerId, tid);
 
   const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tid);
+  const simTotalBoards = tournament?.sim_pairs_tournament_id
+    ? db.prepare('SELECT total_boards FROM sim_tournaments WHERE id = ?').get(tournament.sim_pairs_tournament_id)?.total_boards
+    : null;
 
-  // Find current open round, or next scheduled round if none is open
-  const currentRound = db.prepare(`
-    SELECT * FROM rounds
-    WHERE tournament_id = ? AND status IN ('open','scheduled')
-    ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, round_number ASC
-    LIMIT 1
-  `).get(tid);
+  const availablePlayers = tournament
+    ? db.prepare(`
+        SELECT e.id as entry_id, e.display_name, p.full_name
+        FROM entries e
+        JOIN entry_members em ON em.entry_id = e.id AND em.member_order = 1
+        JOIN players p ON p.id = em.player_id
+        WHERE e.tournament_id = ? AND e.check_in_status = 'checked_in' AND e.deleted_at IS NULL
+        ORDER BY e.entry_number
+      `).all(tid).map(row => ({
+        entryId: `e_${row.entry_id}`,
+        displayName: row.display_name || row.full_name,
+        fullName: row.full_name
+      }))
+    : [];
+  const nextRoundNumber = tournament
+    ? db.prepare('SELECT COALESCE(MAX(round_number), 0) + 1 AS next_round FROM rounds WHERE tournament_id = ?').get(tid).next_round
+    : null;
+
+  // RunningDummy uses one hand per round. Keep the latest hand visible after it
+  // closes so players retain their seat assignment until the next hand exists.
+  const currentRound = ['running-dummy', 'simple'].includes(tournament?.tournament_type)
+    ? db.prepare(`
+        SELECT * FROM rounds
+        WHERE tournament_id = ?
+        ORDER BY round_number DESC
+        LIMIT 1
+      `).get(tid)
+    : db.prepare(`
+        SELECT * FROM rounds
+        WHERE tournament_id = ? AND status IN ('open','scheduled')
+        ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, round_number ASC
+        LIMIT 1
+      `).get(tid);
+
+  // Simple tournaments: the most recently saved seating for each table, e.g. { 1: { N: 'e_82', ... } }
+  const lastSeatingByTable = {};
+  if (tournament?.tournament_type === 'simple') {
+    const rows = db.prepare(`
+      SELECT ta.table_number, ts.seat, ts.entry_id
+      FROM table_assignments ta
+      JOIN table_seats ts ON ts.table_assignment_id = ta.id
+      WHERE ta.id IN (
+        SELECT (SELECT ta2.id FROM table_assignments ta2
+                WHERE ta2.tournament_id = ta1.tournament_id AND ta2.table_number = ta1.table_number
+                ORDER BY ta2.round_number DESC, ta2.id DESC LIMIT 1)
+        FROM table_assignments ta1 WHERE ta1.tournament_id = ?
+        GROUP BY ta1.table_number
+      )
+    `).all(tid);
+    for (const row of rows) {
+      if (!lastSeatingByTable[row.table_number]) lastSeatingByTable[row.table_number] = {};
+      if (row.entry_id) lastSeatingByTable[row.table_number][row.seat] = `e_${row.entry_id}`;
+    }
+  }
 
   let currentAssignment = null;
+  let currentTables = [];
   if (currentRound) {
+    if (tournament?.tournament_type === 'simple') {
+      const assignments = db.prepare(
+        'SELECT id, table_number, board_start, board_end FROM table_assignments WHERE tournament_id = ? AND round_id = ? ORDER BY table_number'
+      ).all(tid, currentRound.id);
+      const seats = db.prepare(`
+        SELECT ts.table_assignment_id, ts.seat, ts.entry_id, e.display_name, p.full_name
+        FROM table_seats ts
+        LEFT JOIN entries e ON e.id = ts.entry_id
+        LEFT JOIN players p ON p.id = ts.player_id
+        WHERE ts.table_assignment_id IN (${assignments.map(() => '?').join(',') || 'NULL'})
+        ORDER BY ts.table_assignment_id, ts.seat
+      `).all(...assignments.map(assignment => assignment.id));
+      currentTables = assignments.map(assignment => ({
+        tableNumber: assignment.table_number,
+        boardStart: assignment.board_start,
+        boardEnd: assignment.board_end,
+        seats: seats.filter(seat => seat.table_assignment_id === assignment.id).map(seat => ({
+          seat: seat.seat,
+          entryId: seat.entry_id ? `e_${seat.entry_id}` : null,
+          displayName: seat.display_name || seat.full_name || null
+        }))
+      }));
+    }
     const seat = db.prepare(`
       SELECT ts.seat, ta.table_number, ta.board_start, ta.board_end, ta.id as assignment_id
       FROM table_seats ts
@@ -50,7 +124,7 @@ router.get('/:tournamentId/me', requirePlayer, function getMe(req, res) {
         SELECT ts2.seat, ts2.player_id, ts2.entry_id, p.full_name
         FROM table_seats ts2
         LEFT JOIN players p ON p.id = ts2.player_id
-        WHERE ts2.table_assignment_id = ? AND ts2.player_id != ?
+        WHERE ts2.table_assignment_id = ? AND ts2.player_id IS NOT NULL AND ts2.player_id != ?
       `).all(seat.assignment_id, req.playerId);
 
       const partner = tablemates.find(t => {
@@ -99,9 +173,16 @@ router.get('/:tournamentId/me', requirePlayer, function getMe(req, res) {
       name: tournament.name,
       status: tournament.status,
       tournamentType: tournament.tournament_type,
+      numberOfTables: tournament.number_of_tables || 1,
+      totalBoards: tournament.total_boards || simTotalBoards || null,
       scoringFormat: tournament.scoring_format || 'duplicate',
       isSwiss: !!tournament.is_swiss
     },
+    availablePlayers,
+    currentTables,
+    lastSeatingByTable,
+    currentRoundNumber: currentRound ? currentRound.round_number : null,
+    nextRoundNumber,
     currentAssignment
   });
 });
@@ -111,9 +192,14 @@ router.get('/:tournamentId/my-rounds/current', requirePlayer, function myCurrent
   const db = getDb();
   const tid = parseInt(req.params.tournamentId.replace('t_', ''));
 
-  const currentRound = db.prepare(
-    "SELECT * FROM rounds WHERE tournament_id = ? AND status = 'open' ORDER BY round_number DESC LIMIT 1"
-  ).get(tid);
+  const tournament = db.prepare('SELECT tournament_type FROM tournaments WHERE id = ?').get(tid);
+  const currentRound = tournament?.tournament_type === 'running-dummy'
+    ? db.prepare(
+        'SELECT * FROM rounds WHERE tournament_id = ? ORDER BY round_number DESC LIMIT 1'
+      ).get(tid)
+    : db.prepare(
+        "SELECT * FROM rounds WHERE tournament_id = ? AND status = 'open' ORDER BY round_number DESC LIMIT 1"
+      ).get(tid);
 
   if (!currentRound) return res.sendData({ currentRound: null });
 

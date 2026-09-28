@@ -205,10 +205,13 @@ async function extractCommentaryFromPdf(buffer) {
 function splitCommentaryByBoard(text) {
   // PDF extraction sometimes splits "Board" as "Boa rd".
   // Find all board heading start positions, then slice content between them.
-  const headingRe = /(?:^|\n)[ \t]*[Bb]oa[ \t]*rd[ \t]+(\d+)\./g;
+  // Headings look like "Board 12." or "Board 12 [ AK5 Dealer W" (diagram starting on the same line).
+  const headingRe = /(?:^|\n)[ \t]*[Bb]oa[ \t]*rd[ \t]+(\d+)(?:\.|(?=[ \t]*(?:[[\]{}♠♥♦♣]|Dealer|\n)))/g;
   const matches = [];
   let m;
   while ((m = headingRe.exec(text)) !== null) {
+    // Board numbers only go up; anything else is a mention in the prose
+    if (matches.length && parseInt(m[1]) <= matches[matches.length - 1].boardNum) continue;
     // headingStart: position of the \n before the heading (or 0), contentStart: after the matched heading
     const headingStart = m[0].startsWith('\n') ? m.index : m.index;
     matches.push({ boardNum: parseInt(m[1]), headingStart, contentStart: m.index + m[0].length });
@@ -221,6 +224,143 @@ function splitCommentaryByBoard(text) {
     if (!isNaN(matches[i].boardNum) && content) result[matches[i].boardNum] = content;
   }
   return result;
+}
+
+// ─── Hands from commentary ────────────────────────────────────────────────────
+// Commentary PDFs usually print each deal as a diagram: North's four suits,
+// then West and East side by side, then South. The PDF font often maps the
+// suit symbols to [ ] { } for spades, hearts, diamonds, clubs.
+
+const SUIT_SYMBOLS = { '[': 'S', ']': 'H', '{': 'D', '}': 'C', '♠': 'S', '♥': 'H', '♦': 'D', '♣': 'C' };
+const SUIT_SYMBOL_RE = /([[\]{}♠♥♦♣])/;
+const DEALERS_BY_BOARD = ['N', 'E', 'S', 'W'];
+const VUL_BY_BOARD = ['None', 'NS', 'EW', 'All', 'NS', 'EW', 'All', 'None',
+  'EW', 'All', 'None', 'NS', 'All', 'None', 'NS', 'EW'];
+
+// Split a suit line's text into its cards and any trailing text (e.g. "Q10964 Vul: None").
+// Returns { cards: 'QT964', rest: 'Vul: None' }; a void is written as —, - or nothing.
+function cardsOf(text) {
+  const m = text.match(/^\s*((?:(?:10|[AKQJT2-9])(?![a-z])\s*)+|[—–-]\s*)/);
+  if (!m) return { cards: '', rest: text.trim() }; // void printed as an empty suit
+  const cards = m[1].replace(/10/g, 'T').replace(/[—–-]/g, '').replace(/\s+/g, '');
+  return { cards, rest: text.slice(m[0].length).trim() };
+}
+
+// Returns { dealer, vulnerability, dealString } or null when no complete, valid deal is found.
+function parseDealFromCommentary(text, boardNumber) {
+  if (!text) return null;
+  const lines = text.split('\n');
+
+  // Collect the diagram: consecutive lines that start with a suit symbol
+  const block = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) continue;
+    if (SUIT_SYMBOLS[t[0]]) { block.push(t); continue; }
+    if (block.length) break;
+  }
+  const segments = [];
+  const extras = []; // text beside the diagram, e.g. "Dealer N", "Vul: None"
+  for (const rawLine of block) {
+    // "Dealer N" / "Vul: N-S" beside the diagram may itself contain symbol characters
+    const cut = rawLine.search(/\b(Dealer|Vul\b|Vulnerab)/i);
+    const line = cut >= 0 ? rawLine.slice(0, cut) : rawLine;
+    if (cut >= 0) extras.push(rawLine.slice(cut));
+    const parts = line.split(SUIT_SYMBOL_RE);
+    for (let i = 1; i < parts.length; i += 2) {
+      const { cards, rest } = cardsOf(parts[i + 1] || '');
+      segments.push({ suit: SUIT_SYMBOLS[parts[i]], cards });
+      if (rest) extras.push(rest);
+    }
+  }
+  if (segments.length !== 16 || segments.some(s => s.cards === null)) return null;
+
+  // Reading order: N(S,H,D,C), then W/E pairs per suit, then S(S,H,D,C)
+  const suits = ['S', 'H', 'D', 'C'];
+  const layout = [
+    ...suits.map(s => ['N', s]),
+    ...suits.flatMap(s => [['W', s], ['E', s]]),
+    ...suits.map(s => ['S', s])
+  ];
+  const hands = { N: {}, E: {}, S: {}, W: {} };
+  for (let i = 0; i < 16; i++) {
+    const [seat, suit] = layout[i];
+    if (segments[i].suit !== suit) return null;
+    hands[seat][suit] = segments[i].cards;
+  }
+
+  // No card twice
+  const seen = new Set();
+  const counts = {};
+  for (const seat of ['N', 'E', 'S', 'W']) {
+    counts[seat] = 0;
+    for (const suit of suits) {
+      for (const card of hands[seat][suit]) {
+        if (seen.has(suit + card)) return null;
+        seen.add(suit + card);
+        counts[seat]++;
+      }
+    }
+  }
+  // A diagram printed with one card missing: when three hands are complete and exactly
+  // one card is unaccounted for, it can only belong to the short hand.
+  const short = ['N', 'E', 'S', 'W'].filter(seat => counts[seat] !== 13);
+  if (short.length === 1 && counts[short[0]] === 12 && seen.size === 51) {
+    const RANKS = 'AKQJT98765432';
+    for (const suit of suits) {
+      for (const rank of RANKS) {
+        if (!seen.has(suit + rank)) {
+          const cards = hands[short[0]][suit] + rank;
+          hands[short[0]][suit] = [...cards].sort((a, b) => RANKS.indexOf(a) - RANKS.indexOf(b)).join('');
+          counts[short[0]] = 13;
+        }
+      }
+    }
+  }
+  // Every hand 13 cards
+  if (Object.values(counts).some(n => n !== 13)) return null;
+
+  // Heading like "N/S Vul. Dealer East." (PDF text may split words: "Dea ler Ea st")
+  // ...or beside the diagram: "Dealer N", "Vul: None"
+  const heading = [...lines.slice(0, 3), ...extras].join(' ').replace(/\s+/g, '');
+  const dealerMatch = heading.match(/Dealer(North|East|South|West|[NESW])\b/i);
+  const dealer = dealerMatch ? dealerMatch[1][0].toUpperCase() : DEALERS_BY_BOARD[(boardNumber - 1) % 4];
+  let vulnerability = VUL_BY_BOARD[(boardNumber - 1) % 16];
+  if (/(N\/S|N-S|NS)Vul|Vul[:.]?(N\/S|N-S|NS)/i.test(heading)) vulnerability = 'NS';
+  else if (/(E\/W|E-W|EW)Vul|Vul[:.]?(E\/W|E-W|EW)/i.test(heading)) vulnerability = 'EW';
+  else if (/(Both|All)Vul|Vul[:.]?(Both|All)|Gameall/i.test(heading)) vulnerability = 'All';
+  else if (/(None|Neither)Vul|Vul[:.]?(None|Neither|Nil)|Loveall/i.test(heading)) vulnerability = 'None';
+
+  const pbnHand = seat => suits.map(s => hands[seat][s]).join('.');
+  return {
+    dealer,
+    vulnerability,
+    dealString: `N:${pbnHand('N')} ${pbnHand('E')} ${pbnHand('S')} ${pbnHand('W')}`,
+    hcp: Object.fromEntries(['N', 'E', 'S', 'W'].map(seat => [seat, handHcp(pbnHand(seat))]))
+  };
+}
+
+// Board records (same shape as parsePbn) for commentary boards not already covered.
+function boardsFromCommentary(commentaries, existingBoardNumbers = new Set()) {
+  const boards = [];
+  for (const [num, text] of Object.entries(commentaries || {})) {
+    const boardNumber = parseInt(num);
+    if (existingBoardNumbers.has(boardNumber)) continue;
+    const deal = parseDealFromCommentary(text, boardNumber);
+    if (!deal) continue;
+    boards.push({
+      boardNumber,
+      dealer: deal.dealer,
+      vulnerability: deal.vulnerability,
+      dealString: deal.dealString,
+      hcpNorth: deal.hcp.N,
+      hcpEast: deal.hcp.E,
+      hcpSouth: deal.hcp.S,
+      hcpWest: deal.hcp.W,
+      makeableContracts: null
+    });
+  }
+  return boards;
 }
 
 // ─── URL metadata helpers ─────────────────────────────────────────────────────
@@ -439,6 +579,10 @@ async function importFromBuffers({ name, sessionId, date, sourceUrl, siteName, e
   if (pbnBuffer)        boards       = parsePbn(pbnBuffer.toString('utf8'));
   if (commentaryBuffer) commentaries = await extractCommentaryFromPdf(commentaryBuffer);
 
+  // Boards without a PBN deal: try to read the hands from the commentary diagrams
+  const commentaryBoards = boardsFromCommentary(commentaries, new Set(boards.map(b => b.boardNumber)));
+  boards = [...boards, ...commentaryBoards];
+
   if (frequencies.length === 0 && boards.length === 0) {
     throw new Error('No data could be parsed — provide at least a CSV or PBN file.');
   }
@@ -453,6 +597,52 @@ async function importFromBuffers({ name, sessionId, date, sourceUrl, siteName, e
     boardsImported:           boards.length,
     frequencyRowsImported:    frequencies.length,
     boardsWithCommentary:     Object.keys(commentaries).length,
+    handsFromCommentary:      commentaryBoards.length,
+  };
+}
+
+// For an existing import: download a commentary PDF, store it per board, then read hands from it.
+async function attachCommentaryFromUrl(simId, commentaryUrl) {
+  const { buffer } = await fetchUrl(commentaryUrl);
+  const commentaries = await extractCommentaryFromPdf(buffer);
+  const boardNumbers = Object.keys(commentaries);
+  if (boardNumbers.length === 0) throw new Error('No board commentary could be read from that PDF.');
+  const db = getDb();
+  const insert = db.prepare('INSERT OR REPLACE INTO sim_board_commentary (sim_tournament_id, board_number, commentary_text) VALUES (?, ?, ?)');
+  db.transaction(() => {
+    for (const [boardNum, text] of Object.entries(commentaries)) insert.run(simId, parseInt(boardNum), text);
+  })();
+  return { boardsWithCommentary: boardNumbers.length, ...backfillHandsFromCommentary(simId) };
+}
+
+// For an existing import: add hands read from its stored commentary to boards that have no deal yet.
+function backfillHandsFromCommentary(simId) {
+  const db = getDb();
+  const commentaries = Object.fromEntries(db.prepare(
+    'SELECT board_number, commentary_text FROM sim_board_commentary WHERE sim_tournament_id = ?'
+  ).all(simId).map(r => [r.board_number, r.commentary_text]));
+  const withDeal = new Set(db.prepare(
+    "SELECT board_number FROM sim_boards WHERE sim_tournament_id = ? AND deal_string IS NOT NULL AND deal_string != ''"
+  ).all(simId).map(r => r.board_number));
+
+  const boards = boardsFromCommentary(commentaries, withDeal);
+  const upsert = db.prepare(`
+    INSERT INTO sim_boards (sim_tournament_id, board_number, dealer, vulnerability, deal_string, hcp_north, hcp_south, hcp_east, hcp_west, makeable_contracts)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    ON CONFLICT(sim_tournament_id, board_number) DO UPDATE SET
+      dealer = excluded.dealer, vulnerability = excluded.vulnerability, deal_string = excluded.deal_string,
+      hcp_north = excluded.hcp_north, hcp_south = excluded.hcp_south, hcp_east = excluded.hcp_east, hcp_west = excluded.hcp_west
+  `);
+  db.transaction(() => {
+    for (const b of boards) {
+      upsert.run(simId, b.boardNumber, b.dealer, b.vulnerability, b.dealString, b.hcpNorth, b.hcpSouth, b.hcpEast, b.hcpWest);
+    }
+  })();
+  return {
+    commentaryBoards: Object.keys(commentaries).length,
+    alreadyHadHands: withDeal.size,
+    handsAdded: boards.length,
+    boardsAdded: boards.map(b => b.boardNumber)
   };
 }
 
@@ -536,4 +726,4 @@ async function importFromUrls({ name, sessionId, date, pageUrl, csvUrl, pbnUrl, 
   return results.length === 1 ? results[0] : results;
 }
 
-module.exports = { importFromUrls, importFromBuffers, parseCsv, parsePbn };
+module.exports = { importFromUrls, importFromBuffers, parseCsv, parsePbn, parseDealFromCommentary, backfillHandsFromCommentary, attachCommentaryFromUrl };

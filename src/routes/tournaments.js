@@ -17,6 +17,7 @@ function formatTournament(row) {
     timezone: row.timezone,
     status: row.status,
     tournamentType: row.tournament_type,
+    numberOfTables: row.number_of_tables || 1,
     scoringFormat: row.scoring_format || 'duplicate',
     isSwiss: !!row.is_swiss,
     scoringMethod: row.scoring_method,
@@ -35,13 +36,13 @@ router.post('/', requireDirector, function createTournament(req, res) {
   const db = getDb();
   const {
     name, venue, startsAt, timezone, tournamentType, scoringFormat, isSwiss, scoringMethod,
-    movementType, boardsPerRound, numberOfRounds, totalBoards,
+    movementType, boardsPerRound, numberOfRounds, numberOfTables, totalBoards,
     confirmationRequired, liveStandingsVisible, simPairsTournamentId
   } = req.body;
 
   if (!name) return res.sendError('validation_error', 'name is required.');
-  if (!tournamentType || !['pairs', 'individual', 'running-dummy'].includes(tournamentType)) {
-    return res.sendError('validation_error', 'tournamentType must be "pairs", "individual", or "running-dummy".');
+  if (!tournamentType || !['pairs', 'individual', 'running-dummy', 'simple'].includes(tournamentType)) {
+    return res.sendError('validation_error', 'tournamentType must be "pairs", "individual", "running-dummy", or "simple".');
   }
   const fmt = scoringFormat || 'duplicate';
   if (!['duplicate', 'simpairs'].includes(fmt)) {
@@ -50,9 +51,16 @@ router.post('/', requireDirector, function createTournament(req, res) {
   if (fmt === 'simpairs' && !simPairsTournamentId) {
     return res.sendError('validation_error', 'simPairsTournamentId is required for SimPairs tournaments.');
   }
-  if (!numberOfRounds || numberOfRounds < 1) {
+  if (boardsPerRound !== undefined && (!Number.isInteger(boardsPerRound) || boardsPerRound < 1)) {
+    return res.sendError('validation_error', 'boardsPerRound must be a positive integer.');
+  }
+  if (numberOfTables !== undefined && (!Number.isInteger(numberOfTables) || numberOfTables < 1)) {
+    return res.sendError('validation_error', 'numberOfTables must be a positive integer.');
+  }
+  if (tournamentType !== 'simple' && (!numberOfRounds || numberOfRounds < 1)) {
     return res.sendError('validation_error', 'numberOfRounds must be at least 1.');
   }
+  const effectiveNumberOfRounds = numberOfRounds || 1;
 
   const simId = simPairsTournamentId ? parseInt(String(simPairsTournamentId).replace('sp_', '')) : null;
 
@@ -60,14 +68,15 @@ router.post('/', requireDirector, function createTournament(req, res) {
     INSERT INTO tournaments
       (name, venue, starts_at, timezone, tournament_type, scoring_format, is_swiss,
        scoring_method, movement_type,
-       boards_per_round, number_of_rounds, total_boards, confirmation_required, live_standings_visible,
+      boards_per_round, number_of_rounds, number_of_tables, total_boards, confirmation_required, live_standings_visible,
        sim_pairs_tournament_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     name, venue || null, startsAt || null, timezone || null,
     tournamentType, fmt, isSwiss ? 1 : 0,
     scoringMethod || 'matchpoints', movementType || null,
-    boardsPerRound || 3, numberOfRounds, totalBoards || null,
+    boardsPerRound === undefined ? 3 : boardsPerRound, effectiveNumberOfRounds,
+    numberOfTables === undefined ? 1 : numberOfTables, totalBoards || null,
     confirmationRequired !== false ? 1 : 0,
     liveStandingsVisible !== false ? 1 : 0,
     simId
@@ -101,14 +110,14 @@ router.patch('/:tournamentId', requireDirector, function updateTournament(req, r
   if (!row) return res.sendError('not_found', 'Tournament not found.', undefined, 404);
 
   const allowed = ['name', 'venue', 'starts_at', 'timezone', 'scoring_method', 'movement_type',
-    'boards_per_round', 'number_of_rounds', 'total_boards', 'confirmation_required',
+    'boards_per_round', 'number_of_rounds', 'number_of_tables', 'total_boards', 'confirmation_required',
     'live_standings_visible', 'status'];
 
   const fieldMap = {
     name: 'name', venue: 'venue', startsAt: 'starts_at', timezone: 'timezone',
     scoringMethod: 'scoring_method', scoringFormat: 'scoring_format', isSwiss: 'is_swiss',
     movementType: 'movement_type',
-    boardsPerRound: 'boards_per_round', numberOfRounds: 'number_of_rounds',
+    boardsPerRound: 'boards_per_round', numberOfRounds: 'number_of_rounds', numberOfTables: 'number_of_tables',
     totalBoards: 'total_boards', confirmationRequired: 'confirmation_required',
     liveStandingsVisible: 'live_standings_visible', status: 'status'
   };
@@ -120,6 +129,15 @@ router.patch('/:tournamentId', requireDirector, function updateTournament(req, r
       sets.push(`${col} = ?`);
       values.push(typeof req.body[key] === 'boolean' ? (req.body[key] ? 1 : 0) : req.body[key]);
     }
+  }
+
+  if (req.body.boardsPerRound !== undefined &&
+      (!Number.isInteger(req.body.boardsPerRound) || req.body.boardsPerRound < 1)) {
+    return res.sendError('validation_error', 'boardsPerRound must be a positive integer.');
+  }
+  if (req.body.numberOfTables !== undefined &&
+      (!Number.isInteger(req.body.numberOfTables) || req.body.numberOfTables < 1)) {
+    return res.sendError('validation_error', 'numberOfTables must be a positive integer.');
   }
 
   if (sets.length === 0) return res.sendError('validation_error', 'No valid fields to update.');

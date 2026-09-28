@@ -161,12 +161,13 @@ function generateRunningDummyMovement(tournamentId, sectionId, entryIds, boardsP
     // Dummy table: dummy + one real player pair
     const dummyTableSeats = [
       { seat: 'N', entryId: dummyPartner },
-      { seat: 'S', entryId: dummyEntry },
+      { seat: 'S', entryId: null },
       { seat: 'E', entryId: pair1[0] },
       { seat: 'W', entryId: pair1[1] }
     ];
 
-    const boardSet = (r - 1) % 2;
+    // Both tables play the same boards so duplicate scores can be compared.
+    const boardSet = r - 1;
     const boardStart = boardSet * boardsPerRound + 1;
     const boardEnd = boardStart + boardsPerRound - 1;
 
@@ -185,9 +186,8 @@ function generateRunningDummyMovement(tournamentId, sectionId, entryIds, boardsP
       { seat: 'W', entryId: pair3[1] }
     ];
 
-    const boardSet2 = (r - 1) % 2 === 0 ? 1 : 0;
-    const boardStart2 = boardSet2 * boardsPerRound + 1;
-    const boardEnd2 = boardStart2 + boardsPerRound - 1;
+    const boardStart2 = boardStart;
+    const boardEnd2 = boardEnd;
 
     tables.push({
       tableNumber: fullTableNum,

@@ -211,6 +211,37 @@ After each round's bids are entered (`POST /board-results`), the director can:
 - See if a shuffle is recommended
 - Proceed with the pre-generated next round or manually adjust seats
 
+### Optional Movement Generation
+
+Movement generation is optional. If the director does not pre-generate the seven rounds, the players can publish each hand's seating as they go. One player selects the two table layouts in the player app, assigning all seven checked-in players and leaving exactly one seat empty for the dummy:
+
+```http
+POST /api/v1/tournaments/{tournamentId}/movement/hands
+Authorization: Bearer {player_session_token}
+Content-Type: application/json
+
+{
+  "handNumber": 1,
+  "boardNumber": 1,
+  "tables": [
+    {"tableNumber": 1, "seats": [
+      {"seat": "N", "entryId": "e_1"},
+      {"seat": "S", "entryId": null},
+      {"seat": "E", "entryId": "e_2"},
+      {"seat": "W", "entryId": "e_3"}
+    ]},
+    {"tableNumber": 2, "seats": [
+      {"seat": "N", "entryId": "e_4"},
+      {"seat": "S", "entryId": "e_5"},
+      {"seat": "E", "entryId": "e_6"},
+      {"seat": "W", "entryId": "e_7"}
+    ]}
+  ]
+}
+```
+
+The director still starts the scheduled hand. After all results are approved, the server closes it automatically and opens the next scheduled hand.
+
 ---
 
 ## Scoring & Standings

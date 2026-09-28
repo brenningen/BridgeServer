@@ -5,7 +5,7 @@ const express = require('express');
 const multer  = require('multer');
 const { getDb } = require('../db/database');
 const { requireDirector } = require('../middleware/auth');
-const { importFromUrls, importFromBuffers } = require('../services/simPairsImporter');
+const { importFromUrls, importFromBuffers, backfillHandsFromCommentary, attachCommentaryFromUrl } = require('../services/simPairsImporter');
 
 const router = express.Router();
 const upload = multer({
@@ -120,6 +120,33 @@ router.post('/import/file', requireDirector, upload.fields([
   try {
     const result = await importFromBuffers({ name, sessionId, date, siteName, externalTournamentId, csvBuffer, pbnBuffer, commentaryBuffer });
     return res.sendData(result, 201);
+  } catch (err) {
+    return res.sendError('import_error', err.message);
+  }
+});
+
+// POST /api/v1/sim-pairs/:id/hands-from-commentary
+// Read hands from the stored commentary for boards that have no deal (e.g. no PBN was imported).
+router.post('/:id/hands-from-commentary', requireDirector, function handsFromCommentary(req, res) {
+  const db = getDb();
+  const id = parseId(req.params.id);
+  if (!db.prepare('SELECT id FROM sim_tournaments WHERE id = ?').get(id)) {
+    return res.sendError('not_found', 'Sim tournament not found.', undefined, 404);
+  }
+  return res.sendData(backfillHandsFromCommentary(id));
+});
+
+// POST /api/v1/sim-pairs/:id/commentary  { commentaryUrl }
+// Attach a commentary PDF to an existing import (and read hands from it for boards without a deal).
+router.post('/:id/commentary', requireDirector, async function attachCommentary(req, res) {
+  const db = getDb();
+  const id = parseId(req.params.id);
+  if (!db.prepare('SELECT id FROM sim_tournaments WHERE id = ?').get(id)) {
+    return res.sendError('not_found', 'Sim tournament not found.', undefined, 404);
+  }
+  if (!req.body?.commentaryUrl) return res.sendError('validation_error', 'commentaryUrl is required.');
+  try {
+    return res.sendData(await attachCommentaryFromUrl(id, req.body.commentaryUrl));
   } catch (err) {
     return res.sendError('import_error', err.message);
   }

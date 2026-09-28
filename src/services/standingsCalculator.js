@@ -5,14 +5,14 @@ const { getDb } = require('../db/database');
 const { calculateMatchpoints } = require('./scoring');
 
 // Recalculate standings for a tournament and return ranked rows.
-function recalculateStandings(tournamentId) {
+function recalculateStandings(tournamentId, throughRound = null) {
   const db = getDb();
 
   const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tournamentId);
   if (!tournament) throw new Error('Tournament not found');
 
   if (tournament.scoring_format === 'simpairs') {
-    return recalculateSimPairsStandings(db, tournament);
+    return recalculateSimPairsStandings(db, tournament, throughRound);
   }
 
   // Get all confirmed or adjusted board results
@@ -21,8 +21,9 @@ function recalculateStandings(tournamentId) {
     FROM board_results br
     LEFT JOIN board_result_entry_mappings brem ON brem.board_result_id = br.id
     WHERE br.tournament_id = ? AND br.status IN ('confirmed', 'adjusted')
+      ${throughRound ? 'AND br.round_number <= ?' : ''}
     GROUP BY br.id
-  `).all(tournamentId);
+  `).all(...(throughRound ? [tournamentId, throughRound] : [tournamentId]));
 
   // Group by board number to compute matchpoints
   const byBoard = {};
@@ -118,12 +119,12 @@ function recalculateStandings(tournamentId) {
   });
 
   // Sort by matchpoints descending
-  rows.sort((a, b) => b._mp - a._mp);
+  rows.sort((a, b) => b._mp - a._mp || b.percentage - a.percentage);
 
   // Assign ranks (tied entries share rank)
   let rank = 1;
   for (let i = 0; i < rows.length; i++) {
-    if (i > 0 && rows[i]._mp < rows[i - 1]._mp) rank = i + 1;
+    if (i > 0 && rows[i]._mp < rows[i - 1].matchpoints) rank = i + 1;
     rows[i].rank = rank;
     delete rows[i]._mp;
   }
@@ -132,7 +133,34 @@ function recalculateStandings(tournamentId) {
 }
 
 // SimPairs: compare each board result against the national frequency data.
-function recalculateSimPairsStandings(db, tournament) {
+// Compare one NS score against the SimPairs frequency list for its board.
+// Returns null when the board has no frequencies or the result has no score.
+function simPairsComparison(db, simId, boardNumber, nsScore) {
+  if (!simId || nsScore === null || nsScore === undefined) return null;
+  const freqs = db.prepare(
+    'SELECT score, frequency FROM sim_frequencies WHERE sim_tournament_id = ? AND board_number = ?'
+  ).all(simId, boardNumber);
+  if (freqs.length === 0) return null;
+
+  const comparedScores = freqs.reduce((s, f) => s + f.frequency, 0);
+  let nsMatchpoints = 0;
+  for (const f of freqs) {
+    if (nsScore > f.score) nsMatchpoints += 2 * f.frequency;
+    else if (nsScore === f.score) nsMatchpoints += 1 * f.frequency;
+  }
+  const top = comparedScores * 2;
+  const pct = mp => top > 0 ? Math.round((mp / top) * 1000) / 10 : 0;
+  return {
+    comparedScores,
+    top,
+    nsMatchpoints,
+    ewMatchpoints: top - nsMatchpoints,
+    nsPercentage: pct(nsMatchpoints),
+    ewPercentage: pct(top - nsMatchpoints)
+  };
+}
+
+function recalculateSimPairsStandings(db, tournament, throughRound = null) {
   const simId = tournament.sim_pairs_tournament_id;
 
   const boardResults = db.prepare(`
@@ -140,8 +168,9 @@ function recalculateSimPairsStandings(db, tournament) {
     FROM board_results br
     LEFT JOIN board_result_entry_mappings brem ON brem.board_result_id = br.id
     WHERE br.tournament_id = ? AND br.status IN ('confirmed', 'adjusted')
+      ${throughRound ? 'AND br.round_number <= ?' : ''}
     GROUP BY br.id
-  `).all(tournament.id);
+  `).all(...(throughRound ? [tournament.id, throughRound] : [tournament.id]));
 
   const entryMatchpoints = {};
   const entryBoardsCounted = {};
@@ -151,20 +180,9 @@ function recalculateSimPairsStandings(db, tournament) {
     if (!br.mappings) continue;
     const nsScore = br.assigned_ns_score !== null ? br.assigned_ns_score : br.calculated_raw_score;
 
-    const freqs = db.prepare(
-      'SELECT score, frequency FROM sim_frequencies WHERE sim_tournament_id = ? AND board_number = ?'
-    ).all(simId, br.board_number);
-
-    if (freqs.length === 0) continue;
-
-    const totalPlays = freqs.reduce((s, f) => s + f.frequency, 0);
-    let nsMatchpoints = 0;
-    for (const f of freqs) {
-      if (nsScore > f.score) nsMatchpoints += 2 * f.frequency;
-      else if (nsScore === f.score) nsMatchpoints += 1 * f.frequency;
-    }
-    const ewMatchpoints = totalPlays * 2 - nsMatchpoints;
-    const top = totalPlays * 2;
+    const comparison = simPairsComparison(db, simId, br.board_number, nsScore);
+    if (!comparison) continue;
+    const { nsMatchpoints, ewMatchpoints, top } = comparison;
 
     const mappings = br.mappings.split('|').map(m => {
       const [entryId, compassGroup] = m.split(':');
@@ -199,14 +217,14 @@ function recalculateSimPairsStandings(db, tournament) {
     return { entryId: `e_${entry.id}`, entryType: entry.entry_type, entryNumber: entry.entry_number, displayName, matchpoints: mp, percentage: pct, boardsCounted: boards, _mp: mp };
   });
 
-  rows.sort((a, b) => b._mp - a._mp);
+  rows.sort((a, b) => b._mp - a._mp || b.percentage - a.percentage);
   let rank = 1;
   for (let i = 0; i < rows.length; i++) {
-    if (i > 0 && rows[i]._mp < rows[i - 1]._mp) rank = i + 1;
+    if (i > 0 && rows[i]._mp < rows[i - 1].matchpoints) rank = i + 1;
     rows[i].rank = rank;
     delete rows[i]._mp;
   }
   return rows;
 }
 
-module.exports = { recalculateStandings };
+module.exports = { recalculateStandings, simPairsComparison };

@@ -25,7 +25,8 @@ function openDatabase() {
     "ALTER TABLE sim_tournaments ADD COLUMN site_name TEXT",
     "ALTER TABLE sim_tournaments ADD COLUMN external_tournament_id TEXT",
     "ALTER TABLE sim_boards ADD COLUMN makeable_contracts TEXT",
-    "ALTER TABLE tournaments ADD COLUMN sim_pairs_tournament_id INTEGER REFERENCES sim_tournaments(id)"
+    "ALTER TABLE tournaments ADD COLUMN sim_pairs_tournament_id INTEGER REFERENCES sim_tournaments(id)",
+    "ALTER TABLE board_results ADD COLUMN tricks_taken INTEGER"
   ];
   for (const sql of migrations) {
     try { db.prepare(sql).run(); } catch(e) { /* column already exists */ }
@@ -125,15 +126,16 @@ function openDatabase() {
   }
 
   // Rebuild tournaments table to:
-  //   1. Replace tournament_type CHECK to include 'running-dummy'
+  //   1. Replace tournament_type CHECK to include 'running-dummy' and 'simple'
   //   2. Add scoring_format and is_swiss columns
   //   3. Migrate old tournament_type='simpairs' rows to tournament_type='pairs', scoring_format='simpairs'
   const tDef = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='tournaments'").get();
   // Needs rebuild if scoring_format or is_swiss columns are missing,
   // OR if tournament_type's CHECK constraint is missing 'running-dummy'
   const hasNewCols = tDef && tDef.sql.includes('scoring_format') && tDef.sql.includes('is_swiss');
-  const hasRunningDummy = tDef && tDef.sql.includes('running-dummy');
-  const needsRebuild = !hasNewCols || !hasRunningDummy;
+  const hasSimple = tDef && tDef.sql.includes("'simple'");
+  const hasNumberOfTables = tDef && tDef.sql.includes('number_of_tables');
+  const needsRebuild = !hasNewCols || !hasSimple || !hasNumberOfTables;
   if (needsRebuild) {
     db.pragma('foreign_keys = OFF');
     db.pragma('legacy_alter_table = ON');
@@ -146,13 +148,14 @@ function openDatabase() {
           venue TEXT,
           starts_at TEXT,
           timezone TEXT,
-          tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual','running-dummy')),
+          tournament_type TEXT NOT NULL CHECK(tournament_type IN ('pairs','individual','running-dummy','simple')),
           scoring_format TEXT NOT NULL DEFAULT 'duplicate' CHECK(scoring_format IN ('duplicate','simpairs')),
           is_swiss INTEGER NOT NULL DEFAULT 0,
           scoring_method TEXT DEFAULT 'matchpoints',
           movement_type TEXT,
           boards_per_round INTEGER NOT NULL DEFAULT 3,
           number_of_rounds INTEGER NOT NULL,
+          number_of_tables INTEGER NOT NULL DEFAULT 1,
           total_boards INTEGER,
           confirmation_required INTEGER NOT NULL DEFAULT 1,
           live_standings_visible INTEGER NOT NULL DEFAULT 1,
@@ -168,6 +171,7 @@ function openDatabase() {
            tournament_type, scoring_format, is_swiss,
            scoring_method, movement_type,
            boards_per_round, number_of_rounds, total_boards,
+           number_of_tables,
            confirmation_required, live_standings_visible,
            sim_pairs_tournament_id, status, created_at)
         SELECT
@@ -177,6 +181,7 @@ function openDatabase() {
           0,
           scoring_method, movement_type,
           boards_per_round, number_of_rounds, total_boards,
+          1,
           confirmation_required, live_standings_visible,
           sim_pairs_tournament_id, status, created_at
         FROM _tournaments_old
